@@ -1,0 +1,81 @@
+// Headless checks: every course builds, every jump is landable at the speed a
+// rider naturally carries into it, and rails can be ridden end to end.
+import { COURSES, Course } from '../src/course.js';
+import { Skier } from '../src/skier.js';
+
+let fails = 0;
+const say = (...a) => console.log(...a);
+
+function laneBot(sk, c, targetV, opts = {}) {
+  const v = sk.pos.x - c.centerX(sk.s);
+  const dvx = sk.vel.x - c.centerDX(sk.s) * -sk.vel.z;
+  let steer = Math.max(-1, Math.min(1, (targetV - v) * 0.25 - dvx * 0.6));
+  if (sk.mode === 'air') steer = 0;
+  return { steer, flip: 0, tuck: !!opts.tuck, brake: false, jump: false, jumpPressed: false, grab: -1 };
+}
+
+for (const def of COURSES) {
+  const t0 = performance.now();
+  const c = new Course(def);
+  say(`\n== ${def.name}: ${c.feats.length} features, ${c.rails.length} jibs, ${c.trees.length} trees, ${c.rocks.length} rocks, built in ${(performance.now() - t0).toFixed(0)} ms`);
+  // jumps: approach from 70 m up the hill, straight, no tricks
+  for (const f of c.feats) {
+    if (f.type !== 'jump' && f.type !== 'gap' && f.type !== 'cliff') continue;
+    for (const runIn of [45, 80]) {
+      const sk = new Skier(c);
+      const s0 = Math.max(4, f.s - runIn);
+      sk.reset(s0, f.v, 10);
+      let landed = null, maxAir = 0, crash = null, vLip = 0;
+      for (let i = 0; i < 120 * 14 && sk.s < f.s + (f.u1 || 20) + 40; i++) {
+        sk.step(laneBot(sk, c, f.v), 1 / 120);
+        if (sk.mode === 'air') maxAir = Math.max(maxAir, sk.air.t);
+        for (const e of sk.events) {
+          if (e.type === 'takeoff' && !vLip) vLip = sk.speed;
+          if (e.type === 'land' && e.air.time > 0.35 && !landed) landed = e;
+          if (e.type === 'crash' && !crash) crash = e;
+        }
+        sk.events.length = 0;
+        if (crash) break;
+      }
+      const lbl = `${f.label || f.type} s=${f.s.toFixed(0)} v=${f.v.toFixed(0)} runIn=${runIn}`;
+      if (crash) { fails++; say(`  FAIL ${lbl}: ${crash.reason} impact=${crash.air ? crash.air.impact.toFixed(1) : '-'} lip=${vLip.toFixed(1)}`); }
+      else if (landed) say(`  ok   ${lbl}: lip ${(vLip*3.6).toFixed(0)} km/h, air ${landed.air.time.toFixed(2)} s, h ${landed.air.height.toFixed(1)} m, impact ${landed.air.impact.toFixed(1)} ${landed.air.quality}`);
+      else say(`  --   ${lbl}: no big air (max ${maxAir.toFixed(2)}s) lip=${(vLip*3.6).toFixed(0)}`);
+    }
+  }
+  // rails: ride on from the ramp
+  for (let ri = 0; ri < c.rails.length; ri++) {
+    const r = c.rails[ri];
+    const sk = new Skier(c);
+    sk.reset(Math.max(4, r.s0 - 30), r.v, 9);
+    let on = null, off = null, crash = null;
+    for (let i = 0; i < 120 * 10 && sk.s < r.s1 + 15; i++) {
+      const inp = laneBot(sk, c, r.v);
+      if (sk.mode === 'rail') inp.steer = Math.max(-1, Math.min(1, sk.rail.bal * 1.6 + sk.rail.balV * 0.5));
+      sk.step(inp, 1 / 120);
+      for (const e of sk.events) {
+        if (e.type === 'railOn' && !on) on = e;
+        if (e.type === 'railOff' && !off) off = e;
+        if (e.type === 'crash' && !crash) crash = e;
+      }
+      sk.events.length = 0;
+      if (crash) break;
+    }
+    const lbl = `${r.kind} ${r.shape} len ${r.len.toFixed(1)} s=${r.s0.toFixed(0)}`;
+    if (!on) { fails++; say(`  FAIL ${lbl}: never got on`); }
+    else if (crash) { fails++; say(`  FAIL ${lbl}: ${crash.reason}`); }
+    else say(`  ok   ${lbl}: rode ${off ? off.dist.toFixed(1) : '?'} m of ${r.len.toFixed(1)}`);
+  }
+  // full run down the middle
+  const sk = new Skier(c);
+  let crashes = 0, t = 0;
+  while (sk.s < c.finishS && t < 400) {
+    sk.step(laneBot(sk, c, 0), 1 / 60); t += 1 / 60;
+    for (const e of sk.events) if (e.type === 'crash') { crashes++; say(`   crash at s=${sk.s.toFixed(0)}: ${e.reason}`); }
+    sk.events.length = 0;
+  }
+  say(`  full run: ${t.toFixed(0)} s, top speed ${(sk.maxSpeed * 3.6).toFixed(0)} km/h, ${crashes} crashes, reached s=${sk.s.toFixed(0)}`);
+  if (sk.s < c.finishS) { fails++; say('  FAIL did not finish'); }
+}
+say(fails ? `\n${fails} problems` : '\nall good');
+process.exitCode = fails ? 1 : 0;

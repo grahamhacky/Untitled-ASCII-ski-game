@@ -1,0 +1,36 @@
+# SENJE Freestyle (3D)
+
+A rebuild of the ski game in WebGL (Three.js): physically based snow, sky and
+lighting, a jointed rider with inverse kinematics, a ragdoll on crashes, and
+freestyle physics for carving, spins, flips, grabs and rails.
+
+## Play
+
+Open `dist/index.html` in a recent desktop browser (Chrome, Edge or Firefox).
+It is a single self-contained file and runs straight from disk.
+
+## Controls
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Steer / spin | A / D | Left stick |
+| Flip (back / front) | S / W in the air | Left stick up / down |
+| Tuck / brake | W / S on the snow | Left stick |
+| Pop (hold, release to jump) | Space | A |
+| Grabs | J or Shift, K, L, I, U | X, Y, B, LB/LT, RB/RT |
+| Pause | Esc or P | Start |
+| Restart run | R | Back / View |
+| Fullscreen | F | |
+
+Land with your skis pointing along your direction of travel (forward or
+switch) and your body upright. Chain tricks within 1.7 s to build a combo.
+
+## Build
+
+```
+npm install
+npm run build   # writes dist/index.html
+npm test        # headless physics checks: every jump, every rail, full runs
+```
+
+The original Go version in the repository root is unchanged.

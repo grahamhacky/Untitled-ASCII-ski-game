@@ -1,0 +1,187 @@
+// Trick naming and scoring. The skier reports what happened; this decides what
+// it was called, what it was worth and whether the combo survived.
+
+import { GRABS } from './skier.js';
+import { TAU } from './util.js';
+
+const COMBO_WINDOW = 1.7; // seconds on the snow before a chain is banked
+
+export function spinDegrees(rad, step = 180) {
+  const deg = Math.abs(rad) * (180 / Math.PI);
+  return Math.round(deg / step) * step;
+}
+
+function spinPoints(deg) {
+  const n = Math.round(deg / 180);
+  if (n <= 0) return 0;
+  return 150 * n + 50 * n * (n - 1);
+}
+
+export function nameAir(air) {
+  const flips = Math.round(Math.abs(air.flip) / TAU);
+  const back = air.flip > 0;
+  const deg = air.fromRail ? spinDegrees(air.spin, 90) : spinDegrees(air.spin, 180);
+  const parts = [];
+  if (air.sw0 && !air.fromRail) parts.push('Switch');
+  let core = '';
+  const multi = flips === 2 ? 'Double ' : flips === 3 ? 'Triple ' : flips > 3 ? 'Quad ' : '';
+  if (flips > 0 && deg >= 360) {
+    core = `${multi}${back ? 'Cork' : 'Misty'} ${deg}`;
+  } else if (flips > 0 && deg === 180) {
+    core = `${multi}${back ? 'Rodeo' : 'Misty'} 180`;
+  } else if (flips > 0) {
+    core = `${multi}${back ? 'Backflip' : 'Frontflip'}`;
+  } else if (deg > 0) {
+    core = `${deg}`;
+  }
+  if (core) parts.push(core);
+  // grabs, merged when the same grab was held twice
+  const g = [];
+  for (const q of air.grabs) {
+    const nm = GRABS[q.type];
+    if (g[g.length - 1] !== nm) g.push(nm);
+  }
+  if (g.length) parts.push(g.join(' to '));
+  else if (!core) parts.push(air.time > 0.9 ? 'Straight Air' : 'Hop');
+  if (air.fromRail && deg > 0) parts.push('Out');
+  return parts.join(' ');
+}
+
+export function scoreAir(air) {
+  const flips = Math.round(Math.abs(air.flip) / TAU);
+  const deg = air.fromRail ? spinDegrees(air.spin, 90) : spinDegrees(air.spin, 180);
+  let pts = 40 + air.time * 110;
+  pts += air.fromRail ? (deg / 90) * 120 : spinPoints(deg);
+  pts += flips === 1 ? 700 : flips === 2 ? 1900 : flips >= 3 ? 3600 : 0;
+  if (flips > 0 && deg >= 360) pts *= 1.2; // off-axis is harder
+  let grabT = 0;
+  const kinds = new Set();
+  for (const q of air.grabs) {
+    grabT += Math.min(2, q.t);
+    kinds.add(q.type);
+  }
+  if (air.grabs.length) pts += 140 * kinds.size + 380 * grabT;
+  if (kinds.size > 1) pts *= 1.15;
+  if (air.sw0 && !air.fromRail) pts *= 1.15;
+  const mult = air.quality === 'perfect' ? 1.3 : air.quality === 'sketchy' ? 0.55 : 1;
+  return Math.round(pts * mult);
+}
+
+const STANCE = ['50-50', 'Lipslide', 'Switch 50-50', 'Boardslide'];
+
+export function nameRail(ev) {
+  const on = spinDegrees(ev.spinOn || 0, 90);
+  const parts = [];
+  if (on >= 270) parts.push(`${on} On`);
+  parts.push(STANCE[ev.stance]);
+  if (ev.kind === 'box') parts.push('(Box)');
+  if (ev.kind === 'log') parts.push('(Log)');
+  return parts.join(' ');
+}
+
+export function scoreRail(ev) {
+  const on = spinDegrees(ev.spinOn || 0, 90);
+  let pts = 120 + ev.dist * 48 + (on >= 270 ? on * 1.4 : 0);
+  if (ev.stance === 1 || ev.stance === 3) pts *= 1.25;
+  if (ev.stance === 2) pts *= 1.15;
+  if (ev.kind === 'rail') pts *= 1.2;
+  if (ev.kind === 'log') pts *= 1.1;
+  return Math.round(pts);
+}
+
+export class Scorer {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.score = 0;
+    this.chain = [];
+    this.chainPts = 0;
+    this.groundT = 0;
+    this.feed = []; // recent trick popups {text, pts, quality, t}
+    this.stats = { tricks: 0, bestCombo: 0, bestTrick: null, bestAir: 0, longestRail: 0, wipeouts: 0, perfect: 0 };
+    this.banner = null;
+    this.railLive = null;
+  }
+
+  get mult() {
+    return Math.min(10, Math.max(1, this.chain.length));
+  }
+
+  add(text, pts, quality) {
+    this.chain.push({ text, pts });
+    this.chainPts += pts;
+    this.groundT = 0;
+    this.stats.tricks++;
+    if (quality === 'perfect') this.stats.perfect++;
+    if (!this.stats.bestTrick || pts > this.stats.bestTrick.pts) this.stats.bestTrick = { text, pts };
+    this.feed.push({ text, pts, quality, t: 0, id: Math.random() });
+    if (this.feed.length > 4) this.feed.shift();
+  }
+
+  // feed skier events through here
+  onEvent(e) {
+    switch (e.type) {
+      case 'land': {
+        const a = e.air;
+        this.stats.bestAir = Math.max(this.stats.bestAir, a.time);
+        if (e.crash) return;
+        const significant = a.time > 0.55 || a.grabs.length || Math.abs(a.spin) > 2.6 || Math.abs(a.flip) > 3;
+        if (!significant && !a.fromRail) return;
+        if (!significant && a.fromRail) return;
+        this.add(nameAir(a), scoreAir(a), a.quality);
+        return;
+      }
+      case 'railOn':
+        this.railLive = { kind: e.kind, stance: e.stance, spinOn: e.spinOn };
+        this.groundT = 0;
+        return;
+      case 'railOff': {
+        this.railLive = null;
+        if (e.dist < 1.2) return;
+        this.stats.longestRail = Math.max(this.stats.longestRail, e.dist);
+        this.add(nameRail(e), scoreRail(e), Math.abs(e.bal) < 0.3 ? 'perfect' : 'clean');
+        return;
+      }
+      case 'crash':
+        this.stats.wipeouts++;
+        this.railLive = null;
+        if (this.chain.length) {
+          this.banner = { text: 'Combo lost', sub: e.reason, t: 0, bad: true };
+        } else {
+          this.banner = { text: 'Wipeout', sub: e.reason, t: 0, bad: true };
+        }
+        this.chain = [];
+        this.chainPts = 0;
+        return;
+    }
+  }
+
+  update(dt, skier) {
+    for (const f of this.feed) f.t += dt;
+    this.feed = this.feed.filter((f) => f.t < 2.6);
+    if (this.banner) {
+      this.banner.t += dt;
+      if (this.banner.t > 2.4) this.banner = null;
+    }
+    if (skier.mode === 'ground') this.groundT += dt;
+    if (this.chain.length && this.groundT > COMBO_WINDOW && skier.mode === 'ground') this.bank();
+  }
+
+  bank() {
+    if (!this.chain.length) return 0;
+    const total = Math.round(this.chainPts * this.mult);
+    this.score += total;
+    this.stats.bestCombo = Math.max(this.stats.bestCombo, total);
+    if (this.chain.length > 1) this.banner = { text: `${this.chain.length}x Combo`, sub: `+${total.toLocaleString()}`, t: 0, bad: false };
+    this.chain = [];
+    this.chainPts = 0;
+    return total;
+  }
+
+  // progress through the combo window, for the HUD
+  get comboT() {
+    return this.chain.length ? Math.min(1, this.groundT / COMBO_WINDOW) : 0;
+  }
+}
