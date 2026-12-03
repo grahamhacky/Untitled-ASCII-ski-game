@@ -269,8 +269,10 @@ func shadeV(c uint32, n, p, camPos V3, flags uint8) uint32 {
 // --- rasteriser ---
 
 // svert carries the screen position plus what the snow detail needs per pixel:
-// inverse depth, world x/z and the surface normal's up component.
-type svert struct{ x, y, iz, wx, wz, ny float32 }
+// inverse depth, world x/z (also pre-multiplied by inverse depth so the
+// perspective divide recovers the true surface position), and the surface
+// normal's up component.
+type svert struct{ x, y, iz, wx, wz, ny, wu, wv float32 }
 
 type poly struct {
 	v    [4]svert
@@ -378,7 +380,8 @@ func (r *Raster) Render(f *Frame, cam Camera) {
 		for k := 0; k < cnt; k++ {
 			cv := r.cbuf[k]
 			sx, sy := cam.ProjectS(cv.cam)
-			p.v[k] = svert{sx, sy, 1 / cv.cam.Z, cv.pos.X, cv.pos.Z, cv.nrm.Y}
+			iz := 1 / cv.cam.Z
+			p.v[k] = svert{sx, sy, iz, cv.pos.X, cv.pos.Z, cv.nrm.Y, cv.pos.X * iz, cv.pos.Z * iz}
 			depth += cv.cam.Z
 		}
 		depth /= float32(cnt)
@@ -543,7 +546,7 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 	// Gouraud: interpolate the three vertex colours across the face
 	var r0, g0, b0, r1, g1, b1, r2, g2, b2 float32
 	var ny0, ny1, ny2 float32
-	var gx0, gz0 int
+	var u0, u1, u2, v0, v1, v2 float32
 	if grad {
 		r0, g0, b0 = toRGB(c0)
 		r1, g1, b1 = toRGB(c1)
@@ -552,11 +555,13 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 		r1, g1, b1 = r1*255, g1*255, b1*255
 		r2, g2, b2 = r2*255, g2*255, b2*255
 		ny0, ny1, ny2 = a.ny, b.ny, c.ny
-		gx0 = int(a.wx * 3)
-		gz0 = int(a.wz * 3)
 		// detail only pays off on faces that are all snow
 		if ny0 <= 0.55 || ny1 <= 0.55 || ny2 <= 0.55 {
 			det = 0
+		}
+		if det > 0 {
+			u0, u1, u2 = a.wu, b.wu, c.wu
+			v0, v1, v2 = a.wv, b.wv, c.wv
 		}
 	}
 
@@ -565,6 +570,10 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 		w1 := e1
 		w2 := e2
 		idx := y*f.W + minX
+		// the surface texture is low contrast and low frequency, so one
+		// sample serves each pair of pixels; that halves the cost of the
+		// world divide without any visible loss
+		tex := float32(0)
 		for x := minX; x <= maxX; x++ {
 			if w0 >= 0 && w1 >= 0 && w2 >= 0 {
 				iz := (w0*z0 + w1*z1 + w2*z2) * inv
@@ -574,22 +583,20 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 							cr := (w0*r0 + w1*r1 + w2*r2) * inv
 							cg := (w0*g0 + w1*g1 + w2*g2) * inv
 							cb := (w0*b0 + w1*b1 + w2*b2) * inv
-							// wind-packed snow is not a smooth plane: a fine grain
-							// with the odd sparkle. Faded smoothly with distance so
-							// the far slope stays clean.
+							// wind-packed snow is not a smooth plane: the surface
+							// texture is anchored to the world, so it stays put while
+							// the camera moves instead of shimmering over the snow.
 							if det > 0 {
-								// screen-space cell, world-carried phase
-								h := hashF(int32(gx0+x), int32(gz0+y))
-								g := (h - 0.5) * 26 * det
-								cr += g
-								cg += g
-								cb += g * 0.96
-								if h > 0.9962 {
-									sp := 44 * det
-									cr += sp
-									cg += sp
-									cb += sp * 0.94
+								if x&1 == 0 {
+									rz := 1 / iz
+									wx := (w0*u0 + w1*u1 + w2*u2) * inv * rz
+									wz := (w0*v0 + w1*v1 + w2*v2) * inv * rz
+									ny := (w0*ny0 + w1*ny1 + w2*ny2) * inv
+									tex = snowTex(wx, wz, rz*0.00177/maxf(ny, 0.22), det)
 								}
+								cr += tex
+								cg += tex
+								cb += tex * 0.96
 							}
 							f.Pix[idx] = packRGB(cr, cg, cb)
 						} else {
@@ -655,10 +662,16 @@ func (f *Frame) HLine(x, y, w int, c uint32, alpha uint8) { f.Rect(x, y, w, 1, c
 
 // Blit presents the scene frame on the UI frame. Equal sizes are a plain copy;
 // a larger target is sampled bilinearly so the picture never breaks up into
-// hard 2x2 blocks when the scene is rendered below the UI resolution.
+// hard 2x2 blocks when the scene is rendered below the UI resolution. A larger
+// source is a supersampled frame and is resolved with a box filter, which is
+// what turns the extra samples into smooth edges instead of aliasing.
 func Blit(dst, src *Frame) {
 	if dst.W == src.W && dst.H == src.H {
 		copy(dst.Pix, src.Pix)
+		return
+	}
+	if dst.W < src.W || dst.H < src.H {
+		blitDown(dst, src)
 		return
 	}
 	if dst.W >= src.W && dst.H >= src.H {
@@ -732,6 +745,65 @@ func blitBilinear(dst, src *Frame) {
 					cg := lerp3(a, b2, c, d, t, fy, 8)
 					cb := lerp3(a, b2, c, d, t, fy, 0)
 					drow[x] = cr<<16 | cg<<8 | cb
+				}
+			}
+		}(y0, y1)
+	}
+	wg.Wait()
+}
+
+// blitDown resolves a supersampled frame: each target pixel is the average of
+// the source pixels it covers.
+func blitDown(dst, src *Frame) {
+	n := runtime.NumCPU()
+	if n > 4 {
+		n = 4
+	}
+	rows := (dst.H + n - 1) / n
+	var wg sync.WaitGroup
+	for b := 0; b < n; b++ {
+		y0 := b * rows
+		y1 := y0 + rows
+		if y1 > dst.H {
+			y1 = dst.H
+		}
+		wg.Add(1)
+		go func(y0, y1 int) {
+			defer wg.Done()
+			for y := y0; y < y1; y++ {
+				sy0 := y * src.H / dst.H
+				sy1 := (y + 1) * src.H / dst.H
+				if sy1 <= sy0 {
+					sy1 = sy0 + 1
+				}
+				if sy1 > src.H {
+					sy1 = src.H
+				}
+				drow := dst.Pix[y*dst.W : (y+1)*dst.W]
+				for x := 0; x < dst.W; x++ {
+					sx0 := x * src.W / dst.W
+					sx1 := (x + 1) * src.W / dst.W
+					if sx1 <= sx0 {
+						sx1 = sx0 + 1
+					}
+					if sx1 > src.W {
+						sx1 = src.W
+					}
+					ar, ag, ab, cnt := 0, 0, 0, 0
+					for sy := sy0; sy < sy1; sy++ {
+						row := src.Pix[sy*src.W:]
+						for sx := sx0; sx < sx1; sx++ {
+							c := row[sx]
+							ar += int(c>>16) & 0xff
+							ag += int(c>>8) & 0xff
+							ab += int(c) & 0xff
+							cnt++
+						}
+					}
+					if cnt == 0 {
+						cnt = 1
+					}
+					drow[x] = uint32(ar/cnt)<<16 | uint32(ag/cnt)<<8 | uint32(ab/cnt)
 				}
 			}
 		}(y0, y1)

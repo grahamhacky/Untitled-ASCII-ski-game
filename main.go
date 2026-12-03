@@ -62,13 +62,24 @@ func (a *app) Update() error {
 		return nil
 	}
 
+	mx, my := ebiten.CursorPosition()
+	_, wy := ebiten.Wheel()
 	in := game.Input{
 		Left:  ebiten.IsKeyPressed(ebiten.KeyA) || ebiten.IsKeyPressed(ebiten.KeyArrowLeft),
 		Right: ebiten.IsKeyPressed(ebiten.KeyD) || ebiten.IsKeyPressed(ebiten.KeyArrowRight),
 		Up:    ebiten.IsKeyPressed(ebiten.KeyW) || ebiten.IsKeyPressed(ebiten.KeyArrowUp),
 		Down:  ebiten.IsKeyPressed(ebiten.KeyS) || ebiten.IsKeyPressed(ebiten.KeyArrowDown),
-		Grab:  ebiten.IsKeyPressed(ebiten.KeyShiftLeft) || ebiten.IsKeyPressed(ebiten.KeyShiftRight) || ebiten.IsKeyPressed(ebiten.KeyZ),
-		Jump:  ebiten.IsKeyPressed(ebiten.KeySpace),
+		Grab: ebiten.IsKeyPressed(ebiten.KeyShiftLeft) || ebiten.IsKeyPressed(ebiten.KeyShiftRight) ||
+			ebiten.IsKeyPressed(ebiten.KeyZ) || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+		Jump: ebiten.IsKeyPressed(ebiten.KeySpace) || ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight),
+
+		MouseX:     float32(mx),
+		MouseY:     float32(my),
+		MouseDown:  ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+		MouseClick: inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft),
+		RightDown:  ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight),
+		RightClick: inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight),
+		Wheel:      float32(wy),
 
 		MenuUp:    inpututil.IsKeyJustPressed(ebiten.KeyW) || inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
 		MenuDown:  inpututil.IsKeyJustPressed(ebiten.KeyS) || inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
@@ -122,15 +133,24 @@ func (a *app) Draw(screen *ebiten.Image) {
 		a.disp += (target - a.disp) * 0.14
 		a.boot.Paint(a.disp, bootStage(real))
 		a.img.WritePixels(a.boot.Pix)
-		screen.DrawImage(a.img, nil)
+		present(screen, a.img)
 		return
 	}
 
 	t0 := time.Now()
 	a.g.Draw()
 	a.img.WritePixels(a.g.Pix)
-	screen.DrawImage(a.img, nil)
+	present(screen, a.img)
 	a.trackFrame(time.Since(t0))
+}
+
+// present puts the 1280x720 frame on the window. The window can be dragged to
+// any size, so the image is filtered linearly when it is scaled: nearest
+// upscaling is what made a maximised window look pixelated.
+func present(screen, img *ebiten.Image) {
+	op := &ebiten.DrawImageOptions{}
+	op.Filter = ebiten.FilterLinear
+	screen.DrawImage(img, op)
 }
 
 // trackFrame keeps the frame budget honest: if the machine cannot hold the
@@ -147,9 +167,9 @@ func (a *app) trackFrame(d time.Duration) {
 		return
 	}
 	a.adaptT = 0
-	lvl := a.g.Save.Settings.Scene
-	if a.frameMS > 24 && lvl < 2 {
-		a.g.Save.Settings.Scene = lvl + 1
+	lvl := a.g.Save.Settings.Render
+	if a.frameMS > 24 && lvl < game.Render640 {
+		a.g.Save.Settings.Render = lvl + 1
 		a.g.SetResolution(lvl + 1)
 		a.g.Persist()
 		a.g.Notice("RENDER SCALE LOWERED TO HOLD THE FRAME RATE")

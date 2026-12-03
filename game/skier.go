@@ -4,12 +4,14 @@ type SkierPose struct {
 	Crouch float32
 	Lean   float32
 	Steer  float32
+	Bank   float32
 	Air    float32
 	Grab   float32
 	Tuck   float32
 	Speed  float32
 	Crash  float32
 	Pole   float32
+	T      float32 // clock, for the idle breathing
 }
 
 var (
@@ -22,6 +24,8 @@ var (
 	colSki     = uint32(0xeef3f7)
 	colSkiD    = uint32(0xc9d4dc)
 	colSkiTop  = uint32(0xd8542b)
+	colSkiBase = uint32(0xf2e9d8)
+	colSkiDark = uint32(0x1b2430)
 	colPole    = uint32(0x9aa6b0)
 	colEdge    = uint32(0x2c343c)
 	colGlove   = uint32(0x1b1f24)
@@ -58,21 +62,22 @@ func ik2(a, b V3, l1, l2 float32, bend V3) V3 {
 	return a.Add(dir.Mul(x)).Add(perp.Mul(h))
 }
 
-// skiBoard lofts a shaped board along +X with rocker at both ends.
-func skiBoard(s *Soup) {
+// parkSki lofts a twin-tip park ski along +X: 1.58 m, 104 mm underfoot, the
+// same rockered profile at both ends so it rides switch, and a graphic top
+// sheet with a coloured base, dark tip and tail blocks and an orange stripe.
+func parkSki(s *Soup) {
 	type station struct{ x, w, h, lift float32 }
-	// a 1.7 m freeride board: rockered tip and tail, 90 mm underfoot
 	sts := []station{
-		{-0.86, 0.024, 0.004, 0.038},
-		{-0.78, 0.031, 0.005, 0.016},
-		{-0.62, 0.039, 0.007, 0.002},
-		{-0.34, 0.044, 0.009, 0.000},
-		{0.00, 0.046, 0.009, 0.000},
-		{0.32, 0.046, 0.009, 0.000},
-		{0.56, 0.044, 0.008, 0.003},
-		{0.72, 0.040, 0.007, 0.018},
-		{0.82, 0.034, 0.006, 0.042},
-		{0.87, 0.026, 0.005, 0.070},
+		{-0.79, 0.017, 0.004, 0.086},
+		{-0.73, 0.027, 0.005, 0.050},
+		{-0.62, 0.037, 0.006, 0.019},
+		{-0.42, 0.046, 0.008, 0.004},
+		{-0.12, 0.052, 0.009, 0.000},
+		{0.12, 0.052, 0.009, 0.000},
+		{0.42, 0.046, 0.008, 0.004},
+		{0.62, 0.037, 0.006, 0.019},
+		{0.73, 0.027, 0.005, 0.050},
+		{0.79, 0.017, 0.004, 0.086},
 	}
 	rings := make([][]V3, len(sts))
 	for i, st := range sts {
@@ -89,14 +94,18 @@ func skiBoard(s *Soup) {
 		rings[i] = ring
 	}
 	s.Loft(rings, true, colSki)
-	// top sheet stripe and steel edges over the flat middle of the board
-	s.Box(V(-0.04, 0.0105, 0), V(0.52, 0.0018, 0.024), colSkiTop)
-	s.Box(V(0.00, 0.0100, 0.042), V(0.62, 0.0012, 0.004), colEdge)
-	s.Box(V(0.00, 0.0100, -0.042), V(0.62, 0.0012, 0.004), colEdge)
-	s.Box(V(0.00, -0.0085, 0), V(0.70, 0.0016, 0.034), colEdge)
+	// top sheet: light base, dark tip and tail blocks, orange stripe
+	s.Box(V(-0.02, 0.0108, 0), V(0.30, 0.0016, 0.030), colSkiBase)
+	s.Box(V(0.34, 0.0110, 0), V(0.12, 0.0016, 0.026), colSkiDark)
+	s.Box(V(-0.38, 0.0110, 0), V(0.12, 0.0016, 0.026), colSkiDark)
+	s.Box(V(0.06, 0.0116, 0), V(0.036, 0.0016, 0.031), colSkiTop)
+	// steel edges along both sides and the base
+	s.Box(V(0.00, 0.0100, 0.048), V(0.60, 0.0012, 0.0035), colEdge)
+	s.Box(V(0.00, 0.0100, -0.048), V(0.60, 0.0012, 0.0035), colEdge)
+	s.Box(V(0.00, -0.0085, 0), V(0.62, 0.0016, 0.040), colEdge)
 	// binding plate and boot interface
-	s.Box(V(0.00, 0.016, 0), V(0.10, 0.006, 0.032), colBoot)
-	s.Box(V(0.06, 0.026, 0), V(0.05, 0.016, 0.028), colBootD)
+	s.Box(V(0.00, 0.016, 0), V(0.11, 0.006, 0.034), colBoot)
+	s.Box(V(0.05, 0.026, 0), V(0.05, 0.016, 0.030), colBootD)
 }
 
 // bootShell lofts a ski boot: sole, instep and a raised cuff.
@@ -159,6 +168,16 @@ func BuildSkier(s *Soup, p SkierPose) {
 	grab := clamp(p.Grab, 0, 1)
 	tuck := clamp(p.Tuck, 0, 1)
 
+	// The turn animation is a weight shift, not a rotation of the whole body:
+	// hips drop to the inside of the arc, shoulders stay square and counter
+	// rotate, the outside arm lifts and the head looks through the turn.
+	bank := clamp(p.Bank, -1, 1)
+	roll := clamp(bank*0.55+steer*0.35, -1.3, 1.3)
+	amt := clamp(absf(steer)*0.8+absf(bank)*0.7, 0, 1)
+	hipZ := -steer*0.055 - bank*0.030
+	shZ := steer*0.045 - bank*0.020
+	breath := sinf(p.T*1.7) * 0.006
+
 	// ---------------------------------------------------------------- skis
 	for si := 0; si < 2; si++ {
 		z := float32(0.118)
@@ -168,7 +187,7 @@ func BuildSkier(s *Soup, p SkierPose) {
 		rot := ARotZ(lean * 0.30).Mul(ARotY(steer * 0.045))
 		base := ATrans(0.03, 0.02, z).Mul(rot)
 		var ski Soup
-		skiBoard(&ski)
+		parkSki(&ski)
 		s.Append(&ski, base, 1)
 	}
 
@@ -176,7 +195,7 @@ func BuildSkier(s *Soup, p SkierPose) {
 	hipY := 0.94 - 0.28*c - 0.10*tuck
 	leanF := 0.06 + 0.30*c + 0.12*tuck - 0.22*air
 	hipX := -0.02 + leanF*0.06
-	shoulderY := hipY + 0.50 - 0.05*c
+	shoulderY := hipY + 0.50 - 0.05*c + breath
 	shoulderX := hipX + leanF*0.40
 
 	for si := 0; si < 2; si++ {
@@ -191,10 +210,10 @@ func BuildSkier(s *Soup, p SkierPose) {
 		bootShell(&boot)
 		s.Append(&boot, ATrans(-0.07, 0.0, z*0.92).Mul(ARotZ(lean*0.18)), 1)
 
-		// ---- leg
-		ankle := V(-0.02, 0.17, z*0.90)
-		hipP := V(hipX, hipY, z*0.74)
-		knee := ik2(hipP, ankle, 0.45, 0.46, V(1, 0.05, sgn*0.12))
+		// ---- leg, ankle rolling with the edge and the hip sliding to the inside
+		ankle := V(-0.02, 0.17, z*0.90+roll*0.018)
+		hipP := V(hipX, hipY+breath, z*0.74+hipZ)
+		knee := ik2(hipP, ankle, 0.45, 0.46, V(1, 0.05, sgn*0.12+roll*0.10))
 		s.Tube(ankle, knee, 0.062, 0.082, 8, colPants)
 		s.Tube(knee, hipP, 0.088, 0.100, 10, colPants)
 		// knee pad
@@ -203,13 +222,21 @@ func BuildSkier(s *Soup, p SkierPose) {
 		s.Box(V(-0.02, 0.19, z*0.92), V(0.05, 0.012, 0.058), colStrap)
 
 		// ---- arm
-		sh := V(shoulderX, shoulderY-0.02, sgn*0.185)
-		grip := V(0.24, hipY+0.02, sgn*0.33)
+		sh := V(shoulderX, shoulderY-0.02, sgn*0.185+shZ*0.3)
+		grip := V(0.27, hipY+0.05, sgn*0.29)
 		if air > 0.3 {
 			grip = V(0.12, hipY+0.12, sgn*0.45)
 		}
 		if tuck > 0.2 {
 			grip = V(0.36, hipY+0.03, sgn*0.12)
+		}
+		// outside arm reaches up and forward, inside arm tucks across
+		if amt > 0.02 && tuck < 0.2 && air < 0.3 {
+			if sgn*steer < 0 {
+				grip = grip.Add(V(0.06*amt, 0.10*amt, sgn*0.04*amt))
+			} else {
+				grip = grip.Add(V(0.02*amt, -0.02*amt, -sgn*0.06*amt))
+			}
 		}
 		if grab > 0.01 && si == 1 {
 			grip = V(lerpf(grip.X, -0.44, grab), lerpf(grip.Y, 0.34, grab), lerpf(grip.Z, 0.14, grab))
@@ -236,18 +263,18 @@ func BuildSkier(s *Soup, p SkierPose) {
 
 	// ---------------------------------------------------------------- torso
 	torso := [][]V3{
-		RingY(hipX+leanF*0.02, hipY-0.03, 0, 0.118, 0.150, 12),
-		RingY(hipX+leanF*0.10, hipY+0.16, 0, 0.104, 0.146, 12),
-		RingY(hipX+leanF*0.24, hipY+0.32, 0, 0.112, 0.176, 12),
-		RingY(hipX+leanF*0.36, hipY+0.46, 0, 0.110, 0.196, 12),
-		RingY(shoulderX, shoulderY, 0, 0.096, 0.170, 12),
-		RingY(shoulderX+0.01, shoulderY+0.07, 0, 0.064, 0.090, 12),
+		RingY(hipX+leanF*0.02, hipY-0.03, hipZ, 0.118, 0.150, 12),
+		RingY(hipX+leanF*0.10, hipY+0.16, hipZ*0.75, 0.104, 0.146, 12),
+		RingY(hipX+leanF*0.24, hipY+0.32, shZ*0.35, 0.112, 0.176, 12),
+		RingY(hipX+leanF*0.36, hipY+0.46, shZ*0.75, 0.110, 0.196, 12),
+		RingY(shoulderX, shoulderY, shZ, 0.096, 0.170, 12),
+		RingY(shoulderX+0.01, shoulderY+0.07, shZ, 0.064, 0.090, 12),
 	}
 	s.Loft(torso, true, colJacket)
 	// jacket hem and a centre zip
 	s.Loft([][]V3{
-		RingY(hipX+leanF*0.02, hipY-0.05, 0, 0.122, 0.154, 12),
-		RingY(hipX+leanF*0.02, hipY+0.02, 0, 0.120, 0.152, 12),
+		RingY(hipX+leanF*0.02, hipY-0.05, hipZ, 0.122, 0.154, 12),
+		RingY(hipX+leanF*0.02, hipY+0.02, hipZ*0.9, 0.120, 0.152, 12),
 	}, false, colJacketD)
 	s.Box(V(hipX+leanF*0.22+0.02, hipY+0.22, 0), V(0.020, 0.20, 0.010), colJacketD)
 	// collar
@@ -274,20 +301,20 @@ func BuildSkier(s *Soup, p SkierPose) {
 	}
 
 	// ----------------------------------------------------------------- head
-	neck := V(shoulderX+0.01, shoulderY+0.08, 0)
-	head := V(shoulderX+0.045, shoulderY+0.19, 0)
+	neck := V(shoulderX+0.01, shoulderY+0.08, shZ*0.9)
+	head := V(shoulderX+0.045, shoulderY+0.19, shZ*1.3+steer*0.02)
 	s.Tube(neck, head, 0.058, 0.055, 8, colSkin)
 	// skull and jaw
 	s.SphereS(V(head.X-0.005, head.Y, 0), 0.088, 0.098, 0.085, colSkin)
 	s.SphereS(V(head.X+0.045, head.Y-0.035, 0), 0.055, 0.050, 0.060, colSkin)
 	// helmet shell, brim and vents
-	s.SphereS(V(head.X-0.005, head.Y+0.030, 0), 0.108, 0.100, 0.108, colHelmet)
-	s.Box(V(head.X+0.098, head.Y+0.058, 0), V(0.045, 0.010, 0.098), colHelmetD)
-	s.Box(V(head.X-0.02, head.Y+0.125, 0), V(0.052, 0.008, 0.030), colHelmetD)
+	s.SphereS(V(head.X-0.005, head.Y+0.030, head.Z), 0.108, 0.100, 0.108, colHelmet)
+	s.Box(V(head.X+0.098, head.Y+0.058, head.Z), V(0.045, 0.010, 0.098), colHelmetD)
+	s.Box(V(head.X-0.02, head.Y+0.125, head.Z), V(0.052, 0.008, 0.030), colHelmetD)
 	// goggles: dark band, lens and a highlight along the top
-	goggleBand(s, V(head.X+0.002, head.Y, 0), 0.098, 0.030, -1.15, 1.15, 10, colGoggle)
-	goggleBand(s, V(head.X+0.002, head.Y, 0), 0.104, 0.020, -0.95, 0.95, 10, colLens)
-	goggleBand(s, V(head.X+0.002, head.Y, 0), 0.107, 0.006, -0.85, 0.85, 8, colLensHi)
+	goggleBand(s, V(head.X+0.002, head.Y, head.Z), 0.098, 0.030, -1.15, 1.15, 10, colGoggle)
+	goggleBand(s, V(head.X+0.002, head.Y, head.Z), 0.104, 0.020, -0.95, 0.95, 10, colLens)
+	goggleBand(s, V(head.X+0.002, head.Y, head.Z), 0.107, 0.006, -0.85, 0.85, 8, colLensHi)
 	// strap around the back of the helmet
-	goggleBand(s, V(head.X+0.002, head.Y, 0), 0.100, 0.022, 2.0, 4.28, 8, colStrap)
+	goggleBand(s, V(head.X+0.002, head.Y, head.Z), 0.100, 0.022, 2.0, 4.28, 8, colStrap)
 }

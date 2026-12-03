@@ -34,16 +34,56 @@ func (m *Menu) Cur() *MenuItem {
 	return &m.Items[m.Sel]
 }
 
-func (m *Menu) Update(in Input) {
+// menuRowAt hit-tests the rows as they were last painted, so the pointer and
+// the keyboard always agree about where each row is.
+func (g *Game) menuRowAt(mx, my float32, n int) int {
+	if !g.menuSet || g.menuGap <= 0 {
+		return -1
+	}
+	if mx < g.menuX-30 {
+		return -1
+	}
+	if g.menuValX > 0 {
+		if mx > g.menuValX+12 {
+			return -1
+		}
+	} else if mx > g.menuX+300 {
+		return -1
+	}
+	for i := 0; i < n; i++ {
+		y := g.menuY + float32(i)*g.menuGap
+		if my >= y-20 && my <= y+10 {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Menu) Update(g *Game, in Input) {
 	n := len(m.Items)
 	if n == 0 {
 		return
+	}
+	hit := g.menuRowAt(in.MouseX, in.MouseY, n)
+	if hit >= 0 {
+		m.Sel = hit
 	}
 	if in.MenuUp {
 		m.Sel = (m.Sel + n - 1) % n
 	}
 	if in.MenuDown {
 		m.Sel = (m.Sel + 1) % n
+	}
+	if in.Wheel != 0 {
+		dir := 1
+		if in.Wheel < 0 {
+			dir = -1
+		}
+		if hit >= 0 && m.Items[hit].Adj != nil {
+			m.Items[hit].Adj(dir)
+		} else {
+			m.Sel = (m.Sel + dir + n) % n
+		}
 	}
 	it := &m.Items[m.Sel]
 	if it.Adj != nil {
@@ -54,9 +94,13 @@ func (m *Menu) Update(in Input) {
 			it.Adj(1)
 		}
 	}
-	if in.Confirm || in.Start {
+	click := in.MouseClick && hit >= 0
+	if in.Confirm || in.Start || click {
 		if it.Act != nil {
 			it.Act()
+		} else if click && it.Adj != nil {
+			// a value row has no action of its own, so a click steps it
+			it.Adj(1)
 		}
 	}
 }

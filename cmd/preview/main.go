@@ -167,12 +167,20 @@ func main() {
 	soak := flag.Bool("soak", false, "run a full descent and print telemetry")
 	model := flag.Bool("model", false, "render close-up skier model shots")
 	trace := flag.Bool("trace", false, "print per-second physics telemetry")
+	railMode := flag.Bool("rail", false, "render a rail grind")
+	scene := flag.Int("scene", 2, "render scale: 0 1920ss, 1 1600ss, 2 1280, 3 960, 4 640")
+	bench := flag.Int("bench", 0, "draw N frames and report the average cost")
 	flag.Parse()
 
 	game.SetCrashDebug(*trace)
 	g := game.NewGame(*seed)
+	g.SetResolution(*scene)
 	b := newBot(*seed, true)
 
+	if *railMode {
+		runRail(g, *out)
+		return
+	}
 	if *model {
 		runModel(g, *out)
 		return
@@ -183,6 +191,19 @@ func main() {
 	}
 	if *trace {
 		runTrace(g, b)
+		return
+	}
+	if *bench > 0 {
+		g.Update(game.Input{Start: true}, dt)
+		for i := 0; i < 240; i++ {
+			g.Update(b.input(g), dt)
+		}
+		t0 := time.Now()
+		for i := 0; i < *bench; i++ {
+			g.Draw()
+		}
+		ms := float64(time.Since(t0).Microseconds()) / 1000 / float64(*bench)
+		fmt.Printf("bench %dx%d: %.2f ms/frame (%d draws)\n", g.Scn.W, g.Scn.H, ms, *bench)
 		return
 	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
@@ -198,6 +219,19 @@ func main() {
 	g.Update(game.Input{}, dt)
 	g.Draw()
 	savePNG(g, *out, "010-title")
+
+	// pointer walkthrough: hover the options row, click it, wheel the sound row
+	g.Update(game.Input{MouseX: 220, MouseY: 442}, dt)
+	hover := g.Menu.Sel
+	g.Update(game.Input{MouseX: 220, MouseY: 442, MouseClick: true}, dt)
+	fmt.Printf("mouse: hover row=%d click state=%d\n", hover, g.State)
+	g.Draw()
+	before := g.Save.Settings.Sound
+	g.Update(game.Input{MouseX: 700, MouseY: 285, Wheel: 1}, dt)
+	fmt.Printf("mouse: wheel sound %.2f -> %.2f\n", before, g.Save.Settings.Sound)
+	g.Draw()
+	savePNG(g, *out, "016-options-mouse")
+	g.Update(game.Input{Back: true}, dt)
 
 	// front-end walkthrough
 	g.Update(game.Input{MenuDown: true}, dt)
@@ -322,6 +356,83 @@ func runModel(g *game.Game, out string) {
 	fmt.Println("model shots written")
 }
 
+// runRail rides onto the first long pipe and shows the grind from behind and
+// from the side.
+func runRail(g *game.Game, out string) {
+	_ = os.MkdirAll(out, 0o755)
+	g.Update(game.Input{Start: true}, dt)
+	for i := 0; i < 20; i++ {
+		g.Update(game.Input{}, dt)
+	}
+	if len(g.W.Rails) < 3 {
+		fmt.Println("no rails in this world")
+		return
+	}
+	r := &g.W.Rails[2]
+	dx := float32(math.Cos(float64(r.Yaw)))
+	dz := float32(math.Sin(float64(r.Yaw)))
+
+	// static look at the bar
+	cx := r.X + dx*r.Len*0.5
+	cz := r.Z + dz*r.Len*0.5
+	cy := (r.Y + r.YEnd) * 0.5
+	g.NoHUD = true
+	g.CamPos = game.V(cx-3, cy+2.6, cz+8.0)
+	g.CamLook = game.V(cx+4, cy-0.1, cz)
+	g.Draw()
+	savePNG(g, out, "840-rail")
+	g.NoHUD = false
+
+	// drop onto the bar at a third of its length and ride it
+	t := float32(0.3)
+	px := r.X + dx*r.Len*t
+	pz := r.Z + dz*r.Len*t
+	py := r.Y + (r.YEnd-r.Y)*t
+	g.Sk.Pos = game.V(px, py+0.02, pz)
+	g.Sk.Heading = r.Yaw
+	g.Sk.Vel = game.V(dx*15, 0, dz*15)
+	g.Sk.Air = true
+	g.Sk.AirT = 0.2
+	g.Sk.Rail = -1
+	g.CamPos = game.V(px-dx*7, py+3.4, pz-dz*7)
+	g.CamLook = game.V(px+dx*10, py+0.9, pz+dz*10)
+	for i := 0; i < 40; i++ {
+		g.Update(game.Input{}, dt)
+	}
+	fmt.Printf("rail grind: on=%d t=%.2f grind=%.2fs speed=%.1f rails=%d score=%.0f\n",
+		g.Sk.Rail, g.Sk.RailT, g.Sk.RailTime, g.Sk.RailSpeed, g.Run.Rails, g.Run.Score)
+	g.Draw()
+	savePNG(g, out, "850-grind")
+
+	// ride it off the end: the pop should score and hand the rider back to gravity
+	for i := 0; i < 200 && g.Sk.Rail >= 0; i++ {
+		g.Update(game.Input{}, dt)
+	}
+	fmt.Printf("rail exit: on=%d air=%v score=%.0f tricks=%d crashes=%d x=%.0f\n",
+		g.Sk.Rail, g.Sk.Air, g.Run.Score, g.Run.Tricks, g.Run.Crashes, g.Sk.Pos.X)
+
+	// an ollie off the bar
+	r = &g.W.Rails[3]
+	dx = float32(math.Cos(float64(r.Yaw)))
+	dz = float32(math.Sin(float64(r.Yaw)))
+	t = 0.25
+	g.Sk.Pos = game.V(r.X+dx*r.Len*t, r.Y+(r.YEnd-r.Y)*t+0.02, r.Z+dz*r.Len*t)
+	g.Sk.Heading = r.Yaw
+	g.Sk.Vel = game.V(dx*15, 0, dz*15)
+	g.Sk.Air = true
+	g.Sk.Rail = -1
+	g.Sk.CrashT = 0
+	for i := 0; i < 6; i++ {
+		g.Update(game.Input{}, dt)
+	}
+	on := g.Sk.Rail
+	g.Update(game.Input{Jump: true}, dt)
+	fmt.Printf("rail ollie: attached=%d after jump on=%d air=%v tricks=%d\n",
+		on, g.Sk.Rail, g.Sk.Air, g.Run.Tricks)
+	g.Draw()
+	savePNG(g, out, "851-grind-ollie")
+}
+
 func runTrace(g *game.Game, b *bot) {
 	g.Update(game.Input{Start: true}, dt)
 	for i := 0; i < 60*40; i++ {
@@ -367,8 +478,8 @@ func runSoak(g *game.Game, b *bot) {
 	elapsed := time.Since(start)
 	if drawN > 0 {
 		fmt.Printf("draw avg %.2f ms (%d frames, %dx%d scene)\n",
-			float64(drawTotal.Milliseconds())/float64(drawN), drawN, game.InternalW, game.InternalH)
+			float64(drawTotal.Milliseconds())/float64(drawN), drawN, g.Scn.W, g.Scn.H)
 	}
-	fmt.Printf("soak seed done state=%d x=%.0f score=%.0f tricks=%d crashes=%d time=%.1fs wall=%s crashby=%v\n",
-		g.State, g.Sk.Pos.X, g.Run.Score, g.Run.Tricks, g.Run.Crashes, g.Run.Time, elapsed.Round(time.Millisecond), g.CrashBy)
+	fmt.Printf("soak seed done state=%d x=%.0f score=%.0f tricks=%d crashes=%d rails=%d time=%.1fs wall=%s crashby=%v\n",
+		g.State, g.Sk.Pos.X, g.Run.Score, g.Run.Tricks, g.Run.Crashes, g.Run.Rails, g.Run.Time, elapsed.Round(time.Millisecond), g.CrashBy)
 }

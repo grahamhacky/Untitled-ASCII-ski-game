@@ -8,9 +8,23 @@ type Particle struct {
 	Life float32
 	Max  float32
 	Size float32
+	Col  uint32 // 0 = snow white
 }
 
 var partRng = rand.New(rand.NewSource(99))
+
+// spark throws a small hot chip off the rail.
+func (g *Game) spark(p V3, dx, dz, spd float32) {
+	life := float32(0.14 + float32(partRng.Float64())*0.22)
+	g.Parts = append(g.Parts, Particle{
+		Pos:  p.Add(V(-dx*0.3, 0.02, -dz*0.3)),
+		Vel:  V(-dx*spd*0.25+float32(partRng.Float64())*2-1, 0.6+float32(partRng.Float64())*2.2, -dz*spd*0.25+float32(partRng.Float64())*2-1),
+		Life: life,
+		Max:  life,
+		Size: float32(0.020 + float32(partRng.Float64())*0.028),
+		Col:  0xffd7a2,
+	})
+}
 
 func (g *Game) burst(p V3, n int) {
 	for i := 0; i < n; i++ {
@@ -88,7 +102,10 @@ func (g *Game) addParticles(cam Camera) {
 		s := p.Size * (0.6 + 0.7*(1-life))
 		// an octagonal billboard reads as a soft puff; a quad reads as a square
 		const seg = 8
-		col := uint32(0xeef5fa)
+		col := p.Col
+		if col == 0 {
+			col = 0xeef5fa
+		}
 		var prev V3
 		have := false
 		for i := 0; i <= seg; i++ {

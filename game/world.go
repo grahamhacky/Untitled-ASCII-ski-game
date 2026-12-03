@@ -61,6 +61,7 @@ type World struct {
 	Trees  []Prop
 	Rocks  []Prop
 	Gates  []Gate
+	Rails  []Rail
 	finish float32
 }
 
@@ -201,6 +202,25 @@ func NewWorld(seed int64) *World {
 
 	for x := float32(600); x < w.finish; x += 750 {
 		w.Gates = append(w.Gates, Gate{X: x, Zone: int(x / 750)})
+	}
+
+	// park rails. They sit on the groomed corridor so a run can pick one up
+	// without leaving the line, and they are clear of the hand-placed kickers.
+	for _, rr := range []struct {
+		x, z, yaw, ln float32
+		style         int
+	}{
+		{330, 8, 0.06, 20, railPipe},
+		{620, -10, -0.08, 16, railBox},
+		{2520, 12, 0.05, 18, railPipe},
+		{2760, -14, -0.09, 22, railBox},
+		{3260, 6, 0.04, 24, railBox},
+		{3540, -9, -0.06, 16, railPipe},
+		{6960, 10, 0.05, 20, railPipe},
+		{7180, -12, -0.05, 18, railBox},
+		{7760, 8, 0.03, 16, railPipe},
+	} {
+		w.addRail(rr.x, rr.z, rr.yaw, rr.ln, rr.style)
 	}
 	return w
 }

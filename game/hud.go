@@ -65,6 +65,8 @@ func (g *Game) drawHUD() {
 // drawMenu paints the menu rows with a selection bar and an optional value
 // column. valX of zero means the rows have no values.
 func (g *Game) drawMenu(f *Frame, x, y, gap float32, font *Font, tracking float32, cOn, cOff uint32, valX float32) {
+	// remember the geometry so the pointer can hit-test the same rows
+	g.menuSet, g.menuX, g.menuY, g.menuGap, g.menuValX = true, x, y, gap, valX
 	bar := float32(14)
 	if font.size >= 17 {
 		bar = 16
@@ -140,7 +142,7 @@ func (g *Game) hudTitle() {
 	g.F12.DrawTracked(f, g.recordsLine(), 104, 584, uiGhost, 215, 1.3)
 
 	vGrad(f, 648, f.H, 0x08131a, 0, 168)
-	g.F12.DrawTracked(f, "W S  SELECT      ENTER  CONFIRM      A D  CHANGE      ESC  BACK", 104, 700, uiPaper, 225, 1.5)
+	g.F12.DrawTracked(f, "W S  SELECT      ENTER  CONFIRM      A D  CHANGE      ESC  BACK      MOUSE  POINT / CLICK", 104, 700, uiPaper, 225, 1.5)
 	g.F12.DrawRight(f, fmt.Sprintf("SEED %d", g.Seed), 1176, 700, uiGhost, 190)
 }
 
@@ -168,7 +170,7 @@ func (g *Game) hudOptions() {
 func (g *Game) hudControls() {
 	f := g.UI
 	f.Rect(0, 0, f.W, f.H, 0x08121a, 146)
-	px, py, pw, ph := float32(300), float32(128), float32(680), float32(468)
+	px, py, pw, ph := float32(300), float32(112), float32(680), float32(496)
 	f.Rect(int(px), int(py), int(pw), int(ph), 0x0b141b, 236)
 	f.Rect(int(px), int(py), int(pw), 3, uiAccent, 255)
 
@@ -180,14 +182,17 @@ func (g *Game) hudControls() {
 		{"A / D   or   LEFT / RIGHT", "carve, spin on take-off"},
 		{"W / S", "flip (tuck and brake on snow)"},
 		{"SHIFT   or   Z", "grab"},
-		{"SPACE", "ollie"},
+		{"SPACE", "ollie, pop off a rail"},
+		{"MOUSE LEFT", "grab"},
+		{"MOUSE RIGHT", "ollie"},
+		{"MOUSE CLICK / WHEEL", "choose menu rows, step settings"},
 		{"R", "restart the run"},
 		{"ESC", "pause"},
 		{"F", "toggle fullscreen"},
 		{"Q", "quit from the pause menu"},
 	}
 	for i, r := range rows {
-		y := py + 156 + float32(i)*34
+		y := py + 150 + float32(i)*28
 		g.F12.DrawTracked(f, r[0], px+48, y, uiPaper, 240, 1.4)
 		g.F14.Draw(f, r[1], px+336, y, uiGhost, 235)
 	}
@@ -250,7 +255,7 @@ func (g *Game) hudRide() {
 		f.Rect(tx, 649, 1, 7, uiInk, 70)
 	}
 	g.F12.Draw(f, fmt.Sprintf("%s / %s M", fmtDist(g.Run.Distance), fmtDist(g.W.FinishX())), 56, 674, uiInk, 235)
-	g.F12.Draw(f, fmt.Sprintf("TOP %d   /   TRICKS %d   /   WIPEOUTS %d   /   %s", int(g.Run.TopSpeed), g.Run.Tricks, g.Run.Crashes, fmtTime(g.Run.Time)), 56, 692, uiMuted, 230)
+	g.F12.Draw(f, fmt.Sprintf("TOP %d  /  TRICKS %d  /  RAILS %d  /  WIPEOUTS %d  /  %s", int(g.Run.TopSpeed), g.Run.Tricks, g.Run.Rails, g.Run.Crashes, fmtTime(g.Run.Time)), 56, 690, uiMuted, 230)
 
 	// chain
 	cx := float32(1224)
@@ -260,6 +265,13 @@ func (g *Game) hudRide() {
 	f.HLine(int(cx-cbw), 650, int(cbw), uiInk, 42)
 	f.HLine(int(cx-cbw), 650, int(cbw*clamp((g.Chain-1)/3, 0, 1)), uiAccent, 240)
 	g.F12.DrawRight(f, fmt.Sprintf("BEST AIR %.2f S", g.Run.BestAir), cx, 674, uiMuted, 225)
+
+	// grind readout
+	if sk.Rail >= 0 {
+		label := fmt.Sprintf("GRIND  %.1f S", sk.RailTime)
+		g.F14.DrawTracked(f, label, 640-g.F14.Width(label)/2, 186, uiInk, 255, 1.4)
+		g.F12.DrawCenter(f, "SPACE  POP OFF      A D  BALANCE", 640, 206, uiMuted, 235)
+	}
 
 	// airborne readout
 	if sk.Air && sk.AirT > 0.18 {
@@ -317,7 +329,7 @@ func (g *Game) hudRide() {
 	// first-run hint
 	if g.Run.Time < 9 && g.State == StateRide {
 		a := clamp((9-g.Run.Time)/1.5, 0, 1)
-		g.F12.DrawCenter(f, "A D  CARVE     W S  FLIP     SHIFT  GRAB     SPACE  OLLIE     ESC  PAUSE", 640, 700, uiPaper, uint8(a*190))
+		g.F12.DrawCenter(f, "A D  CARVE     W S  FLIP     SHIFT  GRAB     SPACE  OLLIE     ESC  PAUSE", 640, 712, uiPaper, uint8(a*190))
 	}
 }
 

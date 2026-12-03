@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"runtime"
 )
 
 const (
@@ -24,6 +25,13 @@ type Input struct {
 	// just-pressed navigation directions
 	Confirm, Back                         bool
 	MenuUp, MenuDown, MenuLeft, MenuRight bool
+
+	// pointer, in UI coordinates. Click is a fresh press this frame, Wheel is
+	// the accumulated notch delta.
+	MouseX, MouseY        float32
+	MouseDown, MouseClick bool
+	RightDown, RightClick bool
+	Wheel                 float32
 }
 
 type Msg struct {
@@ -42,6 +50,8 @@ type Run struct {
 	BestAir   float32
 	Time      float32
 	GrabTime  float32
+	Rails     int
+	RailTime  float32
 	Splits    []float32
 	RefSplits []float32
 }
@@ -71,6 +81,14 @@ type Skier struct {
 	Grip     float32 // 1 = edge holds, 0 = ski is washing out
 	Bank     float32 // lean angle from the carve, radians
 	Susp     float32 // knee compression after an impact, 0..1
+	LeanV    float32 // spring velocity of the body lean
+	SteerV   float32 // spring velocity of the turn animation
+
+	// rail grind state: Rail is an index into World.Rails, -1 when riding
+	Rail      int
+	RailT     float32 // 0..1 position along the bar
+	RailTime  float32
+	RailSpeed float32
 }
 
 type Game struct {
@@ -116,6 +134,7 @@ type Game struct {
 
 	Parts  []Particle
 	Spray  float32
+	Spark  float32
 	Trail  []TrailPt
 	TrailT float32
 	SafeP  V3
@@ -128,6 +147,12 @@ type Game struct {
 	Arch    *Soup
 	SkMdl   *Soup
 	Mount   *Soup
+	RailMdl []*Soup
+
+	// where the front-end menu rows were last painted, for pointer hit tests
+	menuSet                    bool
+	menuX, menuY, menuGap      float32
+	menuValX                   float32
 
 	F12, F14, F18, F26, F44, F72 *Font
 	Seed                         int64
@@ -175,6 +200,10 @@ func NewGameProgress(seed int64, report func(float32)) *Game {
 	note(0.55)
 	g.Mount = buildMountains(seed)
 	note(0.74)
+	g.RailMdl = make([]*Soup, len(g.W.Rails))
+	for i := range g.W.Rails {
+		g.RailMdl[i] = buildRailSoup(g.W, &g.W.Rails[i])
+	}
 	// precomputed sun glow so drawing costs a table lookup, not an exp per pixel
 	sz := 2*sunRadius + 1
 	g.sunLUT = make([]float32, sz*sz)
@@ -194,8 +223,16 @@ func NewGameProgress(seed int64, report func(float32)) *Game {
 	note(0.90)
 	g.skyX = make([]float32, InternalW)
 	g.Save = loadSave()
+	if g.Save.Settings.Render < 0 {
+		// a machine with real cores can afford a supersampled frame; a small
+		// one starts at native and the frame-time guard steps it down anyway
+		g.Save.Settings.Render = Render1280
+		if runtime.NumCPU() >= 8 {
+			g.Save.Settings.Render = Render1600
+		}
+	}
 	g.Best = g.Save.Best
-	g.SetResolution(g.Save.Settings.Scene)
+	g.SetResolution(g.Save.Settings.Render)
 	g.resetRun()
 	g.State = StateTitle
 	g.buildTitleMenu()
@@ -211,6 +248,7 @@ func (g *Game) resetRun() {
 		Pos:     V(40, 0, 0),
 		Vel:     V(0, 0, 0),
 		Heading: 0,
+		Rail:    -1,
 	}
 	g.Sk.Pos.Y = g.W.H(g.Sk.Pos.X, g.Sk.Pos.Z) + 0.05
 	n := g.W.Normal(g.Sk.Pos.X, g.Sk.Pos.Z)
@@ -285,7 +323,7 @@ func (g *Game) buildOptionsMenu() {
 				g.Save.Settings.Sound = clamp(g.Save.Settings.Sound+float32(d)*0.1, 0, 1)
 				g.persist()
 			}},
-		{Label: "SNOW DETAIL", Hint: "Per-pixel grain and sparkle on the near snow. Lower it if the frame rate dips.",
+		{Label: "SNOW DETAIL", Hint: "Wind texture on the near snow. Lower it if the frame rate dips.",
 			Value: func() string {
 				switch g.Save.Settings.Detail {
 				case DetailLow:
@@ -300,19 +338,11 @@ func (g *Game) buildOptionsMenu() {
 				g.R.Detail = detailDist(g.Save.Settings.Detail)
 				g.persist()
 			}},
-		{Label: "RESOLUTION", Hint: "Native is sharpest. Drop it if the frame rate suffers.",
-			Value: func() string {
-				switch g.Save.Settings.Scene {
-				case 1:
-					return "960 x 540"
-				case 2:
-					return "640 x 360"
-				}
-				return "1280 x 720"
-			},
+		{Label: "RESOLUTION", Hint: "SS renders above 1280 and resolves down: cleaner edges, more cost.",
+			Value: func() string { return resLabel(g.Save.Settings.Render) },
 			Adj: func(d int) {
-				g.Save.Settings.Scene = (g.Save.Settings.Scene + d + 3) % 3
-				g.SetResolution(g.Save.Settings.Scene)
+				g.Save.Settings.Render = (g.Save.Settings.Render + d + 5) % 5
+				g.SetResolution(g.Save.Settings.Render)
 				g.persist()
 			}},
 		{Label: "FULLSCREEN", Hint: "F toggles this at any time.",
@@ -336,12 +366,31 @@ func (g *Game) buildOptionsMenu() {
 // sceneSize maps the render-scale setting to a framebuffer size.
 func sceneSize(level int) (int, int) {
 	switch level {
-	case 1:
+	case Render1920:
+		return 1920, 1080
+	case Render1600:
+		return 1600, 900
+	case Render960:
 		return 960, 540
-	case 2:
+	case Render640:
 		return 640, 360
 	}
 	return UIW, UIH
+}
+
+// resLabel is the option row text for a render scale.
+func resLabel(level int) string {
+	switch level {
+	case Render1920:
+		return "1920 x 1080  SS"
+	case Render1600:
+		return "1600 x 900  SS"
+	case Render960:
+		return "960 x 540"
+	case Render640:
+		return "640 x 360"
+	}
+	return "1280 x 720"
 }
 
 // SetResolution rebuilds the scene buffers at the chosen render scale.
@@ -360,9 +409,10 @@ func (g *Game) SetResolution(level int) {
 // grainDist is how far the per-pixel snow detail survives. A denser framebuffer
 // puts more pixels on the same patch of snow, so the radius shrinks with it.
 func (g *Game) grainDist() float32 {
-	// halving the radius at twice the width keeps the detail on roughly the
-	// same number of pixels, so the cost does not scale with the framebuffer
-	return detailDist(g.Save.Settings.Detail) * 640 / float32(g.Scn.W)
+	// the radius shrinks with a denser framebuffer so the texture lands on
+	// roughly the same number of pixels, and it is generous enough that the
+	// broad surface pattern carries into the middle distance
+	return detailDist(g.Save.Settings.Detail) * 2.2 * 640 / float32(g.Scn.W)
 }
 
 // Notice flashes a one-line message at the top of the screen.
@@ -471,21 +521,21 @@ func (g *Game) Update(in Input, dt float32) {
 		g.Orbit += dt * 0.16
 		g.idlePose(dt)
 		g.orbitCamera(dt)
-		g.Menu.Update(in)
+		g.Menu.Update(g, in)
 		return
 	case StateOptions, StateControls:
 		if in.Back || in.Pause {
 			g.closePanel()
 			return
 		}
-		g.Menu.Update(in)
+		g.Menu.Update(g, in)
 		return
 	case StatePause:
 		if in.Pause {
 			g.State = StateRide
 			return
 		}
-		g.Menu.Update(in)
+		g.Menu.Update(g, in)
 		return
 	case StateFinish:
 		g.idlePose(dt)
@@ -494,7 +544,7 @@ func (g *Game) Update(in Input, dt float32) {
 			g.enterTitle()
 			return
 		}
-		g.Menu.Update(in)
+		g.Menu.Update(g, in)
 		return
 	}
 

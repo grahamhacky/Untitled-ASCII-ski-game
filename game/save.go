@@ -7,18 +7,28 @@ import (
 	"path/filepath"
 )
 
-// Detail levels for the per-pixel snow grain.
+// Detail levels for the per-pixel snow texture.
 const (
 	DetailLow = iota
 	DetailNormal
 	DetailHigh
 )
 
+// Render scales, sharpest first. Levels 0 and 1 render above the 1280x720 UI
+// and are resolved down to it, which supersamples the edges.
+const (
+	Render1920 = iota
+	Render1600
+	Render1280
+	Render960
+	Render640
+)
+
 type Settings struct {
 	Sound      float32 `json:"sound"`      // 0..1
 	Detail     int     `json:"detail"`     // DetailLow .. DetailHigh
 	Fullscreen bool    `json:"fullscreen"` // mirror of the window mode
-	Scene      int     `json:"scene"`      // scene render scale: 0 native, 1 960, 2 640
+	Render     int     `json:"render"`     // Render1920 .. Render640, -1 = pick at start-up
 }
 
 // SaveData is everything that survives a restart: records and preferences.
@@ -31,7 +41,7 @@ type SaveData struct {
 }
 
 func defaultSave() SaveData {
-	return SaveData{Settings: Settings{Sound: 0.8, Detail: DetailNormal}}
+	return SaveData{Settings: Settings{Sound: 0.8, Detail: DetailNormal, Render: -1}}
 }
 
 func saveFilePath() (string, error) {
@@ -77,8 +87,8 @@ func loadSave() SaveData {
 	if s.Settings.Detail < DetailLow || s.Settings.Detail > DetailHigh {
 		s.Settings.Detail = DetailNormal
 	}
-	if s.Settings.Scene < 0 || s.Settings.Scene > 2 {
-		s.Settings.Scene = 0
+	if s.Settings.Render < -1 || s.Settings.Render > Render640 {
+		s.Settings.Render = -1
 	}
 	return s
 }
@@ -97,7 +107,7 @@ func (g *Game) persist() {
 	_ = os.WriteFile(p, b, 0o644)
 }
 
-// detailDist is how far from the camera the per-pixel snow grain survives.
+// detailDist is how far from the camera the per-pixel snow texture survives.
 func detailDist(level int) float32 {
 	switch level {
 	case DetailLow:

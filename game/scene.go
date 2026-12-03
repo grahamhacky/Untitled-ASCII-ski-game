@@ -323,7 +323,7 @@ type TrailPt struct {
 
 func (g *Game) updateTrail(dt float32) {
 	sk := &g.Sk
-	if sk.Air || sk.CrashT > 0 {
+	if sk.Air || sk.CrashT > 0 || sk.Rail >= 0 {
 		return
 	}
 	g.TrailT += dt
@@ -449,10 +449,12 @@ func (g *Game) addSkier() {
 		Crouch: sk.Crouch,
 		Lean:   sk.Lean,
 		Steer:  sk.Steer,
+		Bank:   sk.Bank,
 		Air:    sk.Air01,
 		Grab:   clamp(sk.GrabHold/0.45, 0, 1),
 		Tuck:   sk.Tuck,
 		Speed:  sk.Vel.Len(),
+		T:      g.T,
 	}
 	BuildSkier(g.SkMdl, pose)
 	g.R.AddSoup(g.SkMdl, g.skierTransform(), 0, 1)
@@ -465,6 +467,7 @@ func (g *Game) Draw() {
 	g.addMountains(cam)
 	g.addTerrain(cam)
 	g.addProps(cam)
+	g.addRails(cam)
 	g.addTrail()
 	g.addShadow()
 	g.addSkier()

@@ -209,6 +209,12 @@ func (g *Game) stepSkier(in Input, dt float32) {
 		return
 	}
 
+	// a bar takes over from the snow for as long as the skis are on it
+	if sk.Rail >= 0 {
+		g.stepRail(in, dt)
+		return
+	}
+
 	sk.JumpCD = maxf(0, sk.JumpCD-dt)
 	turn := b2f(in.Right) - b2f(in.Left)
 
@@ -281,11 +287,22 @@ func (g *Game) stepSkier(in Input, dt float32) {
 		sk.Vel.Z = absf(sk.Vel.Z) * 0.3
 	}
 
-	// visual pose
+	// a bar under the skis takes over from the snow
+	if sk.CrashT == 0 && g.tryRail() {
+		return
+	}
+
+	// visual pose. Lean and steer are springs rather than direct lerps, so the
+	// weight shift rolls into a turn and settles out of it instead of snapping
+	// to the key state.
 	sk.Susp *= float32(math.Exp(float64(-5.5 * dt)))
 	targetLean := -turn * 0.85 * clamp(sk.Vel.Len()/16, 0, 1)
-	sk.Lean = lerpf(sk.Lean, targetLean, clamp(7*dt, 0, 1))
-	sk.Steer = lerpf(sk.Steer, turn, clamp(7*dt, 0, 1))
+	sk.LeanV += (targetLean-sk.Lean)*170*dt - sk.LeanV*19*dt
+	sk.Lean += sk.LeanV * dt
+	sk.Lean = clamp(sk.Lean, -1.1, 1.1)
+	sk.SteerV += (turn-sk.Steer)*150*dt - sk.SteerV*20*dt
+	sk.Steer += sk.SteerV * dt
+	sk.Steer = clamp(sk.Steer, -1.3, 1.3)
 	tc := 0.18 + 0.55*sk.Susp
 	if in.Up {
 		tc = 0.34
@@ -420,6 +437,7 @@ func (g *Game) crash(code int) {
 	sk.Tumble = 0
 	sk.CrashVel = sk.Vel.Mul(0.5).Add(V(0, 4.2, 0))
 	sk.Air = false
+	sk.Rail = -1
 	sk.GrabHold = 0
 	sk.Spin, sk.Flip = 0, 0
 	sk.SpinRate, sk.FlipRate = 0, 0
@@ -448,7 +466,9 @@ func (g *Game) respawn() {
 	sk.AirT = 0
 	sk.CrashT = 0
 	sk.Tumble = 0
+	sk.Rail = -1
 	sk.GrabHold = 0
+	sk.LeanV, sk.SteerV = 0, 0
 	sk.Crouch = 0.35
 	sk.Spin, sk.Flip = 0, 0
 	sk.SpinRate, sk.FlipRate = 0, 0
