@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, damp, wrapPI } from './util.js';
+import { clamp, lerp, damp, wrapPI, sign, sstep } from './util.js';
 import { fabricNormal } from './snow.js';
 import { createBody } from './body.js';
 
@@ -339,6 +339,9 @@ export class Rider {
       crouch: 0.3, tuck: 0, lean: 0, air: 0, grab: -1, grabAmt: 0, tuckAir: 0,
       armT: 0, comp: 0, bal: 0, rail: 0, flip: 0, spin: 0, tilt: 0, brake: 0,
       yaw: 0, upX: 0, upY: 1, upZ: 0, charge: 0, skiYaw: 0, look: 0,
+      // one-shot and secondary motion
+      pop: 0, landX: 0, landV: 0, flail: 0, flailT: 0, cheer: 0, cheerSide: -1, twist: 0,
+      headP: 0, plantL: 0, plantR: 0, lastEdge: 0, press: 0, grabHeld: 0, prep: 0, idle: 0, railHop: 0,
     };
     this.buildMeshes(outfitIndex);
     this.tmp = { q: new THREE.Quaternion(), m: new THREE.Matrix4(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3() };
@@ -451,6 +454,41 @@ export class Rider {
 
   // --- animation ------------------------------------------------------------------
 
+  // react to what the skier just did: these start the one-shot motions
+  onEvent(e) {
+    const S = this.s;
+    switch (e.type) {
+      case 'takeoff':
+        S.pop = e.popped ? 1 : 0.55;
+        S.plantL = S.plantR = 0;
+        break;
+      case 'land': {
+        if (e.crash) break;
+        // the legs soak up the hit and spring back
+        S.landV -= 1.1 + Math.min(e.impact, 14) * 0.26;
+        S.prep = 0;
+        if (e.quality === 'sketchy') {
+          S.flail = 1;
+          S.flailT = 0;
+        }
+        const a = e.air;
+        const big = a.time > 0.9 && (Math.abs(a.spin) > 5 || Math.abs(a.flip) > 5 || a.grabs.length > 0);
+        if (e.quality === 'perfect' && big) {
+          S.cheer = 1.7;
+          S.cheerSide = Math.random() < 0.5 ? -1 : 1;
+        }
+        break;
+      }
+      case 'railOn':
+        S.landV -= 1.2;
+        S.railHop = 1;
+        break;
+      case 'railOff':
+        S.pop = 0.5;
+        break;
+    }
+  }
+
   update(sk, input, dt, time) {
     const S = this.s;
     for (let i = 0; i < NJ; i++) this.prevWorld[i].copy(this.world[i]);
@@ -501,6 +539,56 @@ export class Rider {
     S.tuckAir = lerp(S.tuckAir, air ? 0.25 + rotating * 0.55 : 0, k(7));
     S.bal = lerp(S.bal, rail ? sk.rail.bal : 0, k(14));
     S.armT += dt * (1 + sk.speed * 0.05);
+
+    // landing: a damped spring on the legs, a little bounce after a big hit
+    S.landV += (-150 * S.landX - 15 * S.landV) * dt;
+    S.landX = clamp(S.landX + S.landV * dt, -0.15, 0.75);
+    // pop: legs snap straight and arms swing up, then it fades
+    S.pop = Math.max(0, S.pop - dt * 3.2);
+    S.railHop = Math.max(0, S.railHop - dt * 4);
+    // sketchy landing: arms windmill for balance
+    S.flailT += dt;
+    S.flail = Math.max(0, S.flail - dt * 0.85);
+    // a fist in the air after a clean, big trick
+    S.cheer = Math.max(0, S.cheer - dt);
+    if (sk.mode !== 'ground' || sk.brake > 0.3) S.cheer = Math.min(S.cheer, 0.3);
+    // upper-body twist: wound against the spin before the pop, leading it in the air
+    let tw = 0;
+    if (air && a) tw = clamp(a.spinRate / 9, -1, 1) * 0.55;
+    else if (!air && !rail) tw = -clamp(sk.chargeSpin, -1, 1) * sk.charge * 0.75 + S.lean * 0.12;
+    if (rail) tw = -S.bal * 0.25;
+    S.twist = lerp(S.twist, tw, k(air ? 9 : 7));
+    // grabs get tweaked harder the longer they are held
+    S.grabHeld = air && a && a.grab >= 0 ? S.grabHeld + dt : Math.max(0, S.grabHeld - dt * 4);
+    // spotting: the head tucks in a flip, then looks for the landing
+    let hp = 0;
+    let prep = 0;
+    if (air && a) {
+      hp = clamp(Math.abs(a.flipRate) / 6, 0, 1) * 0.35;
+      const gh = this.course.H(sk.pos.x, sk.pos.z);
+      const above = sk.pos.y - gh;
+      if (sk.vel.y < -1 && above < 3.5 && Math.abs(a.flipRate) < 3) {
+        prep = clamp(1 - above / 3.5, 0, 1);
+        hp = Math.max(hp, prep * 0.3);
+      }
+    }
+    S.headP = lerp(S.headP, hp, k(8));
+    S.prep = lerp(S.prep, prep, k(10));
+    // pole plants at the start of each turn on the groomer
+    if (sk.mode === 'ground' && sk.speed > 6 && sk.brake < 0.3 && sk.tuck < 0.4) {
+      const e = sign(sk.edge * 1.0) * (Math.abs(sk.edge) > 0.12 ? 1 : 0);
+      if (e !== 0 && e !== S.lastEdge) {
+        // the inside hand plants (a positive edge turns to the rider's right)
+        if (e > 0) S.plantR = 1;
+        else S.plantL = 1;
+      }
+      if (e !== 0) S.lastEdge = e;
+    }
+    S.plantL = Math.max(0, S.plantL - dt * 3);
+    S.plantR = Math.max(0, S.plantR - dt * 3);
+    S.press = lerp(S.press, sk.mode === 'ground' || sk.mode === 'air' ? sk.press || 0 : 0, k(10));
+    // standing nearly still: taller, breathing
+    S.idle = lerp(S.idle, sk.mode === 'ground' && sk.speed < 2.5 ? 1 : 0, k(2));
 
     // orientation: yaw, flip, spin, ground normal
     const n = this.course.normal(sk.pos.x, sk.pos.z);
@@ -567,7 +655,8 @@ export class Rider {
       if (q) {
         // tucked tight in the air and on rails, planted further back when riding
         const back = lerp(0.5, 0.95, Math.max(S.air, S.tuck));
-        dir = new THREE.Vector3(side * 0.12, -1, -back).normalize().applyQuaternion(q);
+        const plant = Math.sin((i === 0 ? S.plantL : S.plantR) * Math.PI);
+        dir = new THREE.Vector3(side * 0.12, -1, lerp(-back, 0.45, plant)).normalize().applyQuaternion(q);
         dir.addScaledVector(fore, 0.25).normalize();
       } else {
         dir = fore.multiplyScalar(0.6).add(new THREE.Vector3(0, -1, 0)).normalize();
@@ -613,6 +702,13 @@ export class Rider {
     } else if (g >= 0) {
       lift += ga * 0.14;
     }
+    // presses: sitting back on the tails or forward over the noses; the
+    // skis pivot on the end that stays on the snow, so the feet rise
+    const pr = S.press;
+    const prA = Math.abs(pr) * 0.32;
+    const pressUp = Math.sin(prA) * 0.86;
+    lift += pressUp;
+    fz += pr * (1 - Math.cos(prA)) * 0.86;
     L[J.ftL].set(feetSpread, 0.11 + lift, fz);
     L[J.ftR].set(-feetSpread, 0.11 + lift, fz);
     // rail: feet stay close together
@@ -622,10 +718,11 @@ export class Rider {
     }
 
     // pelvis height from the crouch
-    const c = S.crouch;
+    const c = clamp(S.crouch + S.landX - S.pop * 0.3 + S.prep * 0.12 - S.idle * 0.18 + S.railHop * 0.1 + Math.abs(S.press) * 0.12, 0, 1.15);
     const legLen = LEN.thigh + LEN.shin;
-    const hipH = 0.11 + legLen * (0.97 - c * 0.34 - S.tuck * 0.12);
-    const pz = -0.05 - c * 0.08 - S.tuck * 0.04;
+    const hipH = 0.11 + legLen * (0.97 - c * 0.34 - S.tuck * 0.12) + pressUp * 0.8;
+    // hips shift back over the tails in a tail press, forward in a nose press
+    const pz = -0.05 - c * 0.08 - S.tuck * 0.04 + S.press * 0.16;
     // lateral angulation: hips move inside the turn
     const px = -S.lean * 0.06;
     L[J.pelvis].set(px, hipH, pz);
@@ -634,19 +731,25 @@ export class Rider {
 
     // spine: forward lean grows with crouch and tuck; the upper body
     // counter-leans against the bank to stay over the edges
-    const fwd = 0.22 + c * 0.5 + S.tuck * 0.55 + air * S.tuckAir * 0.35 + ga * 0.25;
-    const side = S.lean * 0.25 - S.bal * 0.3;
+    const flail = S.flail * S.flail;
+    const breathe = Math.sin(time * 2.1) * 0.015 * (0.3 + S.idle);
+    const fwd = 0.22 + c * 0.5 + S.tuck * 0.55 + air * S.tuckAir * 0.35 + ga * 0.25 - S.pop * 0.18 + S.press * 0.35 + breathe + Math.sin(S.flailT * 7) * 0.12 * flail;
+    const side = S.lean * 0.25 - S.bal * 0.3 + Math.sin(S.flailT * 9.5) * 0.22 * flail;
     const spine = new THREE.Vector3(Math.sin(side) * Math.cos(fwd), Math.cos(fwd) * Math.cos(side), Math.sin(fwd));
     L[J.chest].copy(L[J.pelvis]).addScaledVector(spine, 0.36);
     L[J.neck].copy(L[J.chest]).addScaledVector(spine, 0.14);
     // head stays more upright, eyes ahead
-    const headDir = new THREE.Vector3(spine.x * 0.4, 1, spine.z * 0.35).normalize();
+    const headDir = new THREE.Vector3(spine.x * 0.4, 1, spine.z * 0.35 + S.headP).normalize();
     L[J.head].copy(L[J.neck]).addScaledVector(headDir, 0.14);
 
     // shoulder line
     const right = new THREE.Vector3(1, 0, 0).sub(spine.clone().multiplyScalar(spine.x)).normalize();
     L[J.shL].copy(L[J.chest]).addScaledVector(right, 0.2).addScaledVector(spine, 0.02);
     L[J.shR].copy(L[J.chest]).addScaledVector(right, -0.2).addScaledVector(spine, 0.02);
+    // upper-body twist about the spine, kept small while a hand is on a ski
+    const twist = S.twist * (1 - ga * 0.6);
+    const qTw = new THREE.Quaternion().setFromAxisAngle(spine, twist);
+    for (const j of [J.chest, J.neck, J.head, J.shL, J.shR]) L[j].sub(L[J.pelvis]).applyQuaternion(qTw).add(L[J.pelvis]);
 
     // knees
     const tL = L[J.ftL].clone();
@@ -678,6 +781,32 @@ export class Rider {
     // pop charge: hands drop and come forward
     hl.y -= S.charge * 0.12;
     hr.y -= S.charge * 0.12;
+    // the pop: arms swing up and forward with the legs
+    hl.y += S.pop * 0.28;
+    hr.y += S.pop * 0.28;
+    hl.z += S.pop * 0.12;
+    hr.z += S.pop * 0.12;
+    // reaching forward for the landing
+    hl.lerp(V(0.34, hipH + 0.22, 0.48), S.prep * 0.7 * (1 - ga));
+    hr.lerp(V(-0.34, hipH + 0.22, 0.48), S.prep * 0.7 * (1 - ga));
+    // presses: arms out for balance, forward over a nose press
+    if (Math.abs(S.press) > 0.02) {
+      const pa = Math.abs(S.press);
+      hl.lerp(V(0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
+      hr.lerp(V(-0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
+    }
+    // pole plants: the hand flicks forward and down
+    hl.add(V(0, -0.1, 0.22).multiplyScalar(Math.sin(S.plantL * Math.PI)));
+    hr.add(V(0, -0.1, 0.22).multiplyScalar(Math.sin(S.plantR * Math.PI)));
+    // arms follow the twisted torso
+    hl.sub(L[J.pelvis]).applyQuaternion(qTw).add(L[J.pelvis]);
+    hr.sub(L[J.pelvis]).applyQuaternion(qTw).add(L[J.pelvis]);
+    // a sketchy landing: both arms windmill
+    if (flail > 0.001) {
+      const t = S.flailT * 13;
+      hl.add(V(0.12, Math.sin(t) * 0.42 + 0.25, Math.cos(t) * 0.3).multiplyScalar(flail));
+      hr.add(V(-0.12, Math.sin(t + 2.4) * 0.42 + 0.25, Math.cos(t + 2.4) * 0.3).multiplyScalar(flail));
+    }
     // grabs: hand to a point on a ski
     if (g >= 0 && ga > 0.01) {
       const skiL = L[J.ftL];
@@ -699,15 +828,25 @@ export class Rider {
       if (tl && !tr) hr.lerp(V(-0.55, hipH + 0.55, -0.05), ga);
       if (tr && !tl) hl.lerp(V(0.55, hipH + 0.55, -0.05), ga);
     }
+    // celebration: a fist pumped into the air, rising fast and easing down
+    if (S.cheer > 0) {
+      const ck = sstep(1.7, 1.45, S.cheer) * sstep(0, 0.45, S.cheer);
+      const pump = Math.sin(time * 9) * 0.04;
+      const fy = L[J.head].y + 0.32 + pump;
+      if (S.cheerSide > 0) hr.lerp(V(-0.22, fy, 0.12), ck);
+      else hl.lerp(V(0.22, fy, 0.12), ck);
+    }
     L[J.haL].copy(hl);
     L[J.haR].copy(hr);
     ik(L[J.shL], L[J.haL], LEN.upper, LEN.fore, V(0.6, -0.5, -0.6), L[J.elL]);
     ik(L[J.shR], L[J.haR], LEN.upper, LEN.fore, V(-0.6, -0.5, -0.6), L[J.elR]);
 
     // ski orientation in the local frame
-    const pitch = g === 3 ? -0.45 * ga : g === 2 ? 0.35 * ga : g === 0 ? -0.12 * ga : 0;
-    const roll = g === 3 ? 0.5 * ga : g === 1 ? -0.2 * ga : 0;
-    const cross = g === 3 ? 0.35 * ga : g === 0 ? 0.12 * ga : 0;
+    // a held grab gets tweaked: the skis are pulled further out of line
+    const tw = 1 + sstep(0.25, 0.9, S.grabHeld) * 0.7;
+    const pitch = (g === 3 ? -0.45 * ga : g === 2 ? 0.35 * ga : g === 0 ? -0.12 * ga : 0) * tw + S.press * 0.32;
+    const roll = (g === 3 ? 0.5 * ga : g === 1 ? -0.2 * ga : 0) * tw;
+    const cross = (g === 3 ? 0.35 * ga : g === 0 ? 0.12 * ga : g === 1 ? 0.1 * ga : 0) * tw;
     this.skiPose = { pitch, roll, cross };
   }
 

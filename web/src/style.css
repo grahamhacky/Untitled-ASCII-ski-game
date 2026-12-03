@@ -371,7 +371,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 14px; background: v
 
 .countdown { position: absolute; left: 50%; top: 34vh; transform: translateX(-50%); animation: count 0.6s var(--ease) both; }
 .countdown span { display: block; font-family: var(--display); font-size: 150px; font-weight: 800; font-style: italic; line-height: 1; }
-.countdown.go span { font-size: 96px; padding: 0 30px 6px; background: var(--accent); color: var(--accent-ink); transform: skewX(var(--skew)); text-shadow: none; letter-spacing: 0.02em; }
+.lift-fade { position: fixed; inset: 0; background: #0c0f14; opacity: 0; pointer-events: none; transition: opacity 0.42s ease; z-index: 5; }
+.lift-fade.on { opacity: 1; }
+.countdown.go span { font-size: 72px; padding: 0 30px 6px; background: var(--accent); color: var(--accent-ink); transform: skewX(var(--skew)); text-shadow: none; letter-spacing: 0.02em; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }

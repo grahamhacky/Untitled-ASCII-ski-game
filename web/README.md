@@ -2,8 +2,49 @@
 
 A rebuild of the ski game in WebGL (Three.js): physically based snow, sky and
 lighting, a jointed rider with inverse kinematics, a ragdoll on crashes, and
-freestyle physics for carving, spins, flips, grabs and rails. High and Ultra
-quality add ambient occlusion (GTAO) for contact shading.
+freestyle physics for carving, spins, flips, grabs, presses and rails. High
+and Ultra quality add ambient occlusion (GTAO) for contact shading.
+
+## Freeride
+
+There is no clock and no finish line. Drop in, ride the park however you like,
+and at the bottom you take the lift straight back to the top: the screen fades,
+your combo is banked and the next run starts with your score still building.
+The medals are score goals for the whole session, and your best session score
+is saved per course. From the pause menu you can go back to the top at any
+time, see a session summary (and keep riding from it), or start a new session.
+
+## Snow
+
+- **Real corduroy.** Groomer ridges near the camera are rendered with a
+  parallax-occlusion march, so they have depth: the grooves hide behind the
+  ridges as the view drops and the ridges cast their own shadows into the
+  grooves in low sun. Further out they fade to a filtered normal so they
+  never shimmer. Low quality keeps the flat version.
+- **Tracks pressed into the snow.** Skis leave a groove with a flat, glazed
+  floor and a low berm on each side, lit as real relief and laid on the snow
+  under each edge, so they follow the slope. Hardpack takes a shallow print,
+  powder a deep trench, a hockey stop a wide scrape, and a crash leaves the
+  trench where your body slid. Earlier skiers' tracks already curve down the
+  piste and the powder at the sides.
+- **Surface variety.** Scraped icy patches are greyer and glossier, with
+  fewer glints and smoother relief; glints sit on the ridge crests and go
+  out in the shadowed grooves.
+- **Snow effects.** Spray and powder clouds from turns, lumps of packed snow
+  that tumble and settle after hockey stops, hard landings and crashes,
+  snow kicked off the lip at takeoff, a ring of powder on landing, ice chips
+  on rails, gusts lifting loose snow off the surface, and the rider's breath.
+
+## Rider animation
+
+The pose is procedural and reacts to what you do: a crouch while charging the
+pop, with the upper body wound against a pre-wound spin; an explosive pop
+with the arms swinging up; shoulders leading the spin in the air; the head
+tucking in flips, then spotting the landing as the arms reach forward;
+legs that soak up the landing on a spring and bounce back; arms windmilling
+after a sketchy landing; a fist pump after a clean, big trick; pole plants on
+turn transitions; grabs that tweak harder the longer you hold them; and
+nose and tail presses that pivot the skis on their tips or tails.
 
 ## Park and rider detail
 
@@ -40,10 +81,11 @@ It is a single self-contained file and runs straight from disk.
 | Summit Terraces | Six tiers of three square-cut kickers side by side (small to mega), on a 15 to 16 degree glacier in-run | 35k / 85k / 160k |
 
 The course select shows a map of every feature, the course length, vertical
-drop and counts, your best score and the medal targets. Browsing is instant;
-the mountain rebuilds in the background, and pressing Drop In while it builds
-starts the run as soon as it is ready. During a run the HUD tracks your next
-medal, and a progress bar marks every jump and rail ahead.
+drop and counts, your best session score and the medal targets. Browsing is
+instant; the mountain rebuilds in the background, and pressing Drop In while
+it builds starts riding as soon as it is ready. While riding the HUD shows
+the run number, your progress toward the next medal, and a bar that marks
+every jump and rail ahead.
 
 ## Controls
 
@@ -54,10 +96,11 @@ medal, and a progress bar marks every jump and rail ahead.
 | Tuck / brake | W / S on the snow | Left stick |
 | Pop (hold, release to jump) | Space | A (Cross on PlayStation) |
 | Grabs | J or Shift, K, L, I, U | X, Y, B, LB/LT, RB/RT |
+| Tail press / nose press (on the snow) | Hold L / hold I | Hold B / hold LB |
 | Look around | | Right stick |
 | Change camera | C | Right stick click (R3) |
 | Pause | Esc or P | Start / Menu |
-| Restart run | R | Back / View |
+| Back to the top | R | Back / View |
 | Fullscreen | F | |
 | Course select: browse / ride | Up, Down / Enter | D-pad or stick / A |
 | Course select: settings / controls | Esc / R | Start / Back |
@@ -67,7 +110,9 @@ switch to the controller's own button labels as soon as you use it, and it
 rumbles on pops, landings, rail grinds and crashes (Settings > Controller rumble).
 
 Land with your skis pointing along your direction of travel (forward or
-switch) and your body upright. Chain tricks within 1.7 s to build a combo.
+switch) and your body upright. Chain tricks within 1.7 s to build a combo; a
+held press keeps the combo alive, so you can link a landing into a press and
+pop out of it into the next feature.
 
 ## Build
 

@@ -138,10 +138,13 @@ export function barkNormal() {
   return barkTex;
 }
 
-// The snow shader adds three things to the standard material: a second, larger
-// scale of normal detail to break up tiling, sun glints, and a cool tint where
-// the surface faces away from the sky.
-export function makeSnowMaterial(sunDir) {
+// The snow shader adds to the standard material: a second, larger scale of
+// normal detail to break up tiling, groomer corduroy with real depth (a
+// parallax-occlusion march with the ridges shadowing each other in low sun),
+// icy scraped patches, sun glints and a cool tint where the surface faces
+// away from the sky. `pomSteps` is 0 on low quality, which keeps the flat
+// normal-mapped corduroy.
+export function makeSnowMaterial(sunDir, pomSteps = 12) {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -151,6 +154,11 @@ export function makeSnowMaterial(sunDir) {
     normalScale: new THREE.Vector2(0.2, 0.2),
   });
   mat.userData.sunDir = { value: sunDir.clone() };
+  mat.defines = { POM_STEPS: Math.max(0, Math.round(pomSteps)) };
+  const lights = THREE.ShaderChunk.lights_fragment_begin.replace(
+    'getDirectionalLightInfo( directionalLight, directLight );',
+    'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= pomShadow;'
+  );
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = mat.userData.sunDir;
     shader.vertexShader = shader.vertexShader
@@ -181,7 +189,101 @@ float vnoise(vec2 p) {
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+}
+// groomer corduroy, as a height in 0..1 (1 is a ridge crest). The tiller
+// leaves rounded ridges with narrow, sharp-bottomed grooves between them.
+const float CORD_P = 0.052;
+const float CORD_D = 0.013;
+float cordH(float x, float wob) {
+  float u = fract(x / CORD_P + wob);
+  return pow(max(sin(3.14159265 * u), 0.0), 0.55);
+}
+float cordSlope(float x, float wob) {
+  float u = fract(x / CORD_P + wob);
+  float s = max(sin(3.14159265 * u), 0.06);
+  return 0.55 * pow(s, -0.45) * cos(3.14159265 * u) * 3.14159265 / CORD_P;
 }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+// --- relief: where on the corduroy this pixel really sees, and its light
+float groomed = 1.0 - smoothstep(0.15, 0.6, vSoft);
+float camDist = length(cameraPosition - vWPos);
+float cordWob = vnoise(vWPos.xz * vec2(0.6, 0.05)) * 3.0;
+float cordPh = vWPos.x / CORD_P + cordWob;
+float cordAA = 1.0 - smoothstep(0.09, 0.3, fwidth(cordPh));
+// ridges are uneven, and worn soft where skiers have scraped them
+float cordWorn = smoothstep(0.35, 0.8, vnoise(vWPos.xz * vec2(0.25, 0.08)));
+float cordAmp = (0.6 + 0.4 * vnoise(vWPos.xz * vec2(3.0, 0.4))) * (1.0 - cordWorn * 0.75) * groomed;
+vec3 pomP = vWPos;
+float pomH = 1.0;
+float pomShadow = 1.0;
+float pomK = 0.0;
+#if POM_STEPS > 0
+pomK = cordAmp * cordAA * (1.0 - smoothstep(14.0, 30.0, camDist));
+if (pomK > 0.02) {
+  vec3 ng = normalize(inverseTransformDirection(vNormal, viewMatrix));
+  vec3 V = normalize(cameraPosition - vWPos);
+  float depth = CORD_D * pomK;
+  float dn = max(dot(V, ng), 0.12);
+  // march down through layers until the ray is under the snow
+  float layer = 1.0 / float(POM_STEPS);
+  float prevD = 0.0;
+  float prevS = 0.0;
+  float hitT = 0.0;
+  for (int i = 1; i <= POM_STEPS; i++) {
+    float d = float(i) * layer * depth;
+    float t = d / dn;
+    float sd = depth * (1.0 - cordH(vWPos.x - V.x * t, cordWob));
+    if (d >= sd) {
+      // refine between the last two layers
+      float a = prevS - prevD;
+      float b = sd - d;
+      float f = a / max(a - b, 1e-5);
+      hitT = mix(prevD, d, f) / dn;
+      break;
+    }
+    prevD = d;
+    prevS = sd;
+    hitT = t;
+  }
+  pomP = vWPos - V * hitT;
+  pomH = cordH(pomP.x, cordWob);
+  // the ridges between this point and the sun cast shadow into the grooves
+  vec3 L = normalize(uSunDir);
+  float ln = max(dot(L, ng), 0.02);
+  float lx = L.x;
+  float here = depth * (1.0 - pomH);
+  float occl = 0.0;
+  float stepL = CORD_P * 0.22 / max(abs(lx), 0.15);
+  for (int j = 1; j <= 7; j++) {
+    float s = float(j) * stepL;
+    float rayD = here - s * ln;
+    if (rayD <= 0.0) break;
+    float sd = depth * (1.0 - cordH(pomP.x + lx * s, cordWob));
+    occl = max(occl, clamp((rayD - sd) / (depth * 0.18), 0.0, 1.0));
+  }
+  pomShadow = 1.0 - occl * 0.62;
+  // snow in the bottom of a groove gets less sky
+  diffuseColor.rgb *= mix(1.0, mix(0.86, 1.0, pomH), pomK);
+}
+#endif
+{
+  // large, soft variations in brightness: wind-packed, older and fresher snow
+  float m = vnoise(vWPos.xz * 0.045) * 0.6 + vnoise(vWPos.xz * 0.17) * 0.4;
+  diffuseColor.rgb *= mix(0.94, 1.02, m);
+  // groomed snow is a touch denser and greyer than fresh powder
+  diffuseColor.rgb *= mix(0.97, 1.0, vSoft);
+}
+// hardpack scraped to ice in patches: greyer, glassier
+float ice = groomed * smoothstep(0.66, 0.84, vnoise(vWPos.xz * vec2(0.11, 0.05)) * 0.7 + vnoise(vWPos.xz * 0.6) * 0.3);
+diffuseColor.rgb *= mix(1.0, 0.9, ice);`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.22, ice * 0.85);`
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -191,64 +293,54 @@ float vnoise(vec2 p) {
   vec2 uv2 = vWPos.xz * vec2(0.083, 0.071) + vec2(0.37, 0.11);
   uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv2;
   vec3 n2 = texture2D(normalMap, uv2).xyz * 2.0 - 1.0;
-  // powder carries broader, wind-shaped relief than the groomed piste
-  n2.xy *= normalScale * mix(0.7, 1.9, vSoft);
+  // powder carries broader, wind-shaped relief than the groomed piste; ice is smooth
+  n2.xy *= normalScale * mix(0.7, 1.9, vSoft) * (1.0 - ice * 0.7);
   normal = normalize(normal + tbn * vec3(n2.xy, 0.0));
 
   // work in world space for the procedural relief below
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
-  float groomed = 1.0 - smoothstep(0.15, 0.6, vSoft);
-  // groomer corduroy: fine ridges down the fall line, faded out before they
-  // alias in the distance
-  float period = 0.055;
-  float ph = vWPos.x / period + vnoise(vWPos.xz * vec2(0.6, 0.05)) * 3.0;
-  float aa = fwidth(ph);
-  // ridges are a little uneven in height and soften where skiers have worn them
-  float worn = smoothstep(0.35, 0.8, vnoise(vWPos.xz * vec2(0.25, 0.08)));
-  float cord = cos(ph * 6.2831853) * (1.0 - smoothstep(0.15, 0.45, aa)) * (0.6 + 0.4 * vnoise(vWPos.xz * vec2(3.0, 0.4))) * (1.0 - worn * 0.75);
+  // corduroy: the true slope of the ridge this pixel sees near the camera,
+  // a filtered approximation further out
+  float far = cos(cordPh * 6.2831853) * cordAA * cordAmp * 0.085;
+  float near = -cordSlope(pomP.x, cordWob) * CORD_D * cordAmp;
+  float cordN = mix(far, near, pomK);
   // the seam between two groomer passes every ~4.6 m
-  float lane = vWPos.x / 4.6 + vnoise(vec2(vWPos.z * 0.01, 3.1)) * 0.6;
+  float lane = pomP.x / 4.6 + vnoise(vec2(pomP.z * 0.01, 3.1)) * 0.6;
   float seam = exp(-pow(fract(lane) - 0.5, 2.0) * 260.0);
   float seamFade = 1.0 - smoothstep(0.02, 0.2, fwidth(lane));
-  wn.x += (cord * 0.085 + seam * seamFade * 0.06 * sign(fract(lane) - 0.5)) * groomed;
+  wn.x += cordN * (1.0 - ice * 0.6) + seam * seamFade * 0.06 * sign(fract(lane) - 0.5) * groomed;
   // soft wind ripples on the powder, oriented across the slope
   float rip = vnoise(vec2(vWPos.x * 0.35, vWPos.z * 1.6)) + vnoise(vec2(vWPos.x * 0.9, vWPos.z * 3.4)) * 0.5;
   float ripD = vnoise(vec2(vWPos.x * 0.35, (vWPos.z + 0.08) * 1.6)) + vnoise(vec2(vWPos.x * 0.9, (vWPos.z + 0.08) * 3.4)) * 0.5;
-  wn.z += (ripD - rip) * 1.6 * vSoft * (1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vWPos)));
+  wn.z += (ripD - rip) * 1.6 * vSoft * (1.0 - smoothstep(25.0, 60.0, camDist));
   normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
 }`
       )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-{
-  // large, soft variations in brightness: wind-packed, older and fresher snow
-  float m = vnoise(vWPos.xz * 0.045) * 0.6 + vnoise(vWPos.xz * 0.17) * 0.4;
-  diffuseColor.rgb *= mix(0.94, 1.02, m);
-  // groomed snow is a touch denser and greyer than fresh powder
-  diffuseColor.rgb *= mix(0.97, 1.0, vSoft);
-}`
-      )
+      .replace('#include <lights_fragment_begin>', lights)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
-  // glints: tiny facets catching the sun, flickering as the view moves
+  // glints: tiny facets catching the sun, flickering as the view moves;
+  // ridge crests catch more of them than the shadowed grooves
   vec3 V = normalize(cameraPosition - vWPos);
-  float dist = length(cameraPosition - vWPos);
-  vec3 cell = floor(vWPos * 26.0);
+  vec3 cell = floor(pomP * 26.0);
   float r = hash13(cell);
   float r2 = hash13(cell + floor(V * 14.0) + 17.0);
-  float spark = step(0.9955, r) * step(0.5, r2);
+  float spark = step(0.9955 - ice * 0.004, r) * step(0.5, r2);
+  // each glint is a tiny point in its cell, not the whole cell
+  vec2 gc = fract(pomP.xz * 26.0) - 0.5 - (vec2(hash13(cell + 7.0), hash13(cell + 11.0)) - 0.5) * 0.6;
+  float grad = max(fwidth(pomP.x * 26.0), fwidth(pomP.z * 26.0));
+  spark *= 1.0 - smoothstep(0.08 + grad * 0.5, 0.14 + grad * 0.7, length(gc));
   vec3 tint = mix(vec3(1.0, 0.98, 0.94), vec3(0.8, 0.9, 1.0) + 0.2 * vec3(hash13(cell + 3.0), hash13(cell + 5.0), 1.0), step(0.7, r2));
   vec3 wN = inverseTransformDirection(normal, viewMatrix);
-  float sunlit = clamp(dot(wN, uSunDir), 0.0, 1.0);
-  float fade = 1.0 - smoothstep(6.0, 46.0, dist);
+  float sunlit = clamp(dot(wN, uSunDir), 0.0, 1.0) * pomShadow;
+  float fade = 1.0 - smoothstep(6.0, 46.0, camDist);
   totalEmissiveRadiance += tint * spark * sunlit * fade * 22.0;
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'senje-snow-v3';
+  mat.customProgramCacheKey = () => 'senje-snow-v4-' + mat.defines.POM_STEPS;
   return mat;
 }
 

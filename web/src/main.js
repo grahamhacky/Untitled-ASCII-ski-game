@@ -16,14 +16,14 @@ import { Effects } from './fx.js';
 import { ChaseCam } from './camera.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { UI, pb } from './ui.js';
+import { UI, pb, medalFor } from './ui.js';
 import { clamp } from './util.js';
 
 const QUALITY = {
-  low: { ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
-  medium: { ao: 0, pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
-  high: { ao: 1, pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
-  ultra: { ao: 2, pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
+  low: { pom: 0, ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
+  medium: { pom: 10, ao: 0, pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
+  high: { pom: 14, ao: 1, pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
+  ultra: { pom: 20, ao: 2, pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
 };
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
@@ -269,22 +269,55 @@ class Game {
     }, 380);
   }
 
+  // a freeride session: no clock and no finish line. Ride to the bottom, take
+  // the lift and drop in again; the score keeps building across laps.
   startRun() {
     this.audio.unlock();
     this.ui.closeViews();
     this.ui.clearFeed();
     this.scorer.reset();
     this.fx.reset();
-    this.skier.reset(4, 0, 0);
-    this.skier.events.length = 0;
     this.runTime = 0;
+    this.lap = 1;
     this.banner = null;
     this.best = this.save.best[this.course.def.id] || 0;
-    this.state = 'countdown';
-    this.countT = 0;
+    this.medalGot = medalFor(this.course.def, 0);
+    this.dropIn();
+    this.state = 'ride';
+    this.ui.showHud(true);
+  }
+
+  // put the rider at the top, already moving, with the camera behind
+  dropIn() {
+    this.skier.reset(4, 0, 6.5);
+    this.skier.events.length = 0;
+    this.fx.tracks.cut(0);
+    this.fx.tracks.cut(1);
     const d = { x: Math.sin(this.skier.heading), z: -Math.cos(this.skier.heading) };
     this.chase.snap(new THREE.Vector3(this.skier.pos.x, this.skier.pos.y + 1, this.skier.pos.z), new THREE.Vector3(d.x, 0, d.z));
-    this.ui.showHud(true);
+    this.ui.countdown('DROP IN');
+    clearTimeout(this.dropT);
+    this.dropT = setTimeout(() => this.ui.countdown(null), 900);
+  }
+
+  // bottom of the run, or a request to go back up: bank the combo, fade, drop in
+  lift(reason = 'bottom') {
+    if (this.state !== 'ride') return;
+    const banked = this.scorer.bank();
+    this.recordBest();
+    this.state = 'lift';
+    this.liftT = 0;
+    this.lap += 1;
+    this.ui.fade(true);
+    this.banner = { text: reason === 'bottom' ? 'Back to the top' : 'Taking the lift', sub: `Run ${this.lap}  ·  ${Math.round(this.scorer.score).toLocaleString('en-US')} points${banked ? `  ·  +${banked.toLocaleString('en-US')}` : ''}`, t: 0, bad: false };
+  }
+
+  recordBest() {
+    const id = this.course.def.id;
+    if (this.scorer.score > (this.save.best[id] || 0)) {
+      this.save.best[id] = Math.round(this.scorer.score);
+      this.persist();
+    }
   }
 
   pause() {
@@ -292,10 +325,15 @@ class Game {
     this.state = 'paused';
     this.ui.pause({
       resume: () => this.resume(),
+      top: () => {
+        this.resume();
+        this.lift('menu');
+      },
       restart: () => {
         this.ui.closeViews();
         this.startRun();
       },
+      summary: () => this.showResults(),
       settings: () => this.openSettings(() => this.pauseMenuAgain()),
       controls: () => this.ui.controls(() => {}),
       quit: () => {
@@ -342,28 +380,24 @@ class Game {
     );
   }
 
-  finish() {
-    this.state = 'finish';
-    this.finishT = 0;
-    this.scorer.bank();
-    this.banner = { text: 'Finish', sub: `${Math.round(this.scorer.score).toLocaleString('en-US')} points`, t: 0, bad: false };
-    this.audio.chime(true);
-  }
-
+  // the session summary, opened from the pause menu; riding can carry on
   showResults() {
     this.state = 'results';
-    const id = this.course.def.id;
-    const prevBest = this.save.best[id] || 0;
+    this.scorer.bank();
+    const prevBest = this.best || 0;
     const score = this.scorer.score;
     const newBest = score > prevBest;
-    if (newBest) {
-      this.save.best[id] = score;
-      this.persist();
-    }
+    this.recordBest();
     this.ui.showHud(false);
     this.ui.results(
-      { score, prevBest, newBest, stats: this.scorer.stats, topSpeed: this.skier.maxSpeed, time: this.runTime, course: this.course.def.name, def: this.course.def },
+      { score, prevBest, newBest, stats: this.scorer.stats, topSpeed: this.skier.maxSpeed, runs: this.lap, course: this.course.def.name, def: this.course.def },
       {
+        keep: () => {
+          this.ui.closeViews();
+          this.ui.showHud(true);
+          this.state = 'ride';
+          this.last = performance.now();
+        },
         again: () => this.startRun(),
         next: () => {
           this.ui.closeViews();
@@ -419,30 +453,30 @@ class Game {
         this.rider.update(this.skier, inp, dt, this.time);
         this.chase.updateOrbit(dt, this.titleCenter(), this.time);
         break;
-      case 'countdown': {
-        this.countT += dt;
-        const n = 3 - Math.floor(this.countT / 0.6);
-        this.ui.countdown(n > 0 ? String(n) : 'DROP IN');
-        this.rider.update(this.skier, inp, dt, this.time);
-        this.chase.update(dt, this.skier, this.rider, this.time);
-        if (this.countT >= 1.8) {
-          this.state = 'ride';
-          this.skier.reset(4, 0, 6.5);
-          setTimeout(() => this.ui.countdown(null), 600);
-        }
-        break;
-      }
       case 'ride':
-      case 'finish':
         this.ride(inp, dt);
+        break;
+      case 'lift':
+        // the screen fades out, the rider is carried back up, it fades in
+        this.liftT += dt;
+        if (this.liftT >= 0.45 && !this.lifted) {
+          this.lifted = true;
+          this.dropIn();
+          this.ui.fade(false);
+        }
+        this.ride({ steer: 0, flip: 0, tuck: false, brake: !this.lifted && this.skier.mode === 'ground', jump: false, jumpPressed: false, grab: -1 }, dt);
+        if (this.liftT > 0.9) {
+          this.lifted = false;
+          this.state = 'ride';
+        }
         break;
       case 'paused':
       case 'results':
         break;
     }
     if (this.state === 'ride' && nav.pause) this.pause();
-    if (this.state === 'ride' && nav.restart) this.startRun();
-    if ((this.state === 'ride' || this.state === 'countdown') && nav.camera && this.chase) {
+    if (this.state === 'ride' && nav.restart) this.lift('menu');
+    if (this.state === 'ride' && nav.camera && this.chase) {
       const opts = [[0.85, 'Close'], [1, 'Normal'], [1.25, 'Wide']];
       const at = opts.findIndex(([v]) => v === this.settings.camera);
       const [v, name] = opts[(at + 1) % opts.length];
@@ -458,13 +492,21 @@ class Game {
       this.park.update(this.time);
     }
     this.atmo.follow(new THREE.Vector3(this.skier.pos.x, this.skier.pos.y, this.skier.pos.z));
-    this.audio.update(this.skier, this.state === 'ride' || this.state === 'finish');
+    this.audio.update(this.skier, this.state === 'ride' || this.state === 'lift');
     if (this.noticeT > 0) {
       this.noticeT -= dt;
       if (this.noticeT <= 0) this.notice = '';
     }
-    if (this.state === 'ride' || this.state === 'finish' || this.state === 'countdown') {
+    if (this.state === 'ride' || this.state === 'lift') {
       this.scorer.update(this.state === 'ride' ? dt : 0, this.skier);
+      // medals are score goals for the session
+      const got = medalFor(this.course.def, this.scorer.score);
+      if (got > this.medalGot) {
+        this.medalGot = got;
+        this.setNotice(`${['Bronze', 'Silver', 'Gold'][got]} medal reached`, 3);
+        this.audio.chime(true);
+        this.recordBest();
+      }
       if (this.banner) {
         this.banner.t += dt;
         if (this.banner.t > 3) this.banner = null;
@@ -479,14 +521,8 @@ class Game {
 
   ride(inp, dt) {
     const sk = this.skier;
-    let i = inp;
-    if (this.state === 'finish') {
-      this.finishT += dt;
-      i = { steer: 0, flip: 0, tuck: false, brake: sk.mode === 'ground', jump: false, jumpPressed: false, grab: -1 };
-      if (this.finishT > 2.4) this.showResults();
-    } else {
-      this.runTime += dt;
-    }
+    const i = inp;
+    this.runTime += dt;
     sk.step(i, dt);
     for (const e of sk.events) this.onEvent(e);
     sk.events.length = 0;
@@ -502,14 +538,16 @@ class Game {
     this.rider.update(sk, i, dt, this.time);
     this.chase.lookIn = this.state === 'ride' ? this.input.look : { x: 0, y: 0 };
     this.chase.update(dt, sk, this.rider, this.time);
-    if (this.state === 'ride' && sk.s >= this.course.finishS && sk.mode !== 'crash') this.finish();
+    if (this.state === 'ride' && sk.s >= this.course.finishS && sk.mode !== 'crash') this.lift('bottom');
   }
 
   onEvent(e) {
     const sk = this.skier;
     this.scorer.onEvent(e);
+    this.rider.onEvent(e);
     switch (e.type) {
       case 'takeoff':
+        this.fx.onTakeoff(sk, this.rider, e.popped);
         if (e.popped) {
           this.audio.pop();
           this.input.rumble(0, 0.35, 70);

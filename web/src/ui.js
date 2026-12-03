@@ -15,11 +15,6 @@ const h = (html) => {
   return t.content.firstElementChild;
 };
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
-const fmtTime = (t) => {
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
-};
 const pad2 = (n) => String(n).padStart(2, '0');
 
 // controller button labels per family, keyed by the standard-mapping role
@@ -479,6 +474,8 @@ export class UI {
       ['Crouch and pop', `hold ${kb('Space')}`, `hold ${pb('a')}`],
       ['Pre-wind a spin', `${kb('Space')} + ${kb('A')}/${kb('D')}`, `${pb('a')} + ${pb('ls')}`],
       ['Balance on rails', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
+      ['Tail press (on the snow)', `hold ${kb('L')}`, `hold ${pb('b')}`],
+      ['Nose press (on the snow)', `hold ${kb('I')}`, `hold ${pb('lb')}`],
       ['Grabs', null],
       [GRABS[0], `${kb('J')} or ${kb('Shift')}`, pb('x')],
       [GRABS[1], kb('K'), pb('y')],
@@ -488,7 +485,7 @@ export class UI {
       ['Camera and menus', null],
       ['Look around', '', pb('rs')],
       ['Change camera', kb('C'), pb('r3')],
-      ['Restart run', kb('R'), pb('select')],
+      ['Back to the top', kb('R'), pb('select')],
       ['Pause', kb('Esc'), pb('start')],
       ['Fullscreen', kb('F'), ''],
     ];
@@ -546,16 +543,18 @@ export class UI {
         <div class="p-head"><span class="kicker">Paused</span><h2>${def.name}</h2></div>
         <div class="snap">
           <div><span>Score</span><b class="num">${fmt(sc.score)}</b></div>
-          <div><span>Time</span><b class="num">${fmtTime(g.runTime)}</b></div>
+          <div><span>Run</span><b class="num">${g.lap || 1}</b></div>
           <div><span>Tricks</span><b class="num">${sc.stats.tricks}</b></div>
-          <div><span>Course</span><b class="num">${Math.round(prog * 100)}%</b></div>
+          <div><span>Down the run</span><b class="num">${Math.round(prog * 100)}%</b></div>
         </div>
         <div class="menu"></div>
         <div class="p-hint"><span class="k-only">${kb('Esc')} resume</span><span class="p-only">${pb('b')} resume</span></div>`
     );
     this.menuList(el, [
       ['Resume', on.resume, true],
-      ['Restart run', on.restart],
+      ['Back to the top', on.top],
+      ['Session summary', on.summary],
+      ['New session', on.restart],
       ['Settings', on.settings],
       ['Controls', on.controls],
       ['Back to courses', on.quit],
@@ -573,7 +572,7 @@ export class UI {
       `
         <div class="r-grid">
           <div class="r-main">
-            <span class="kicker">Run complete</span>
+            <span class="kicker">Session  ·  ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}</span>
             <h2>${def.name}</h2>
             <div class="r-score num">0</div>
             <div class="r-tags">${r.newBest ? '<span class="tag hot">New best</span>' : ''}<span class="tag">Previous best ${r.prevBest ? fmt(r.prevBest) : '—'}</span></div>
@@ -592,7 +591,7 @@ export class UI {
                 ['Biggest air', `${st.bestAir.toFixed(2)} s`],
                 ['Longest grind', `${st.longestRail.toFixed(1)} m`],
                 ['Top speed', `${Math.round(r.topSpeed * 3.6)} km/h`],
-                ['Time', fmtTime(r.time)],
+                ['Runs', r.runs],
                 ['Wipeouts', st.wipeouts],
               ]
                 .map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`)
@@ -602,7 +601,8 @@ export class UI {
         </div>`
     );
     this.menuList(el, [
-      ['Ride again', on.again, true],
+      ['Keep riding', on.keep, true],
+      ['New session', on.again],
       ['Next course', on.next, false, COURSES[(COURSES.indexOf(def) + 1) % COURSES.length].name],
       ['Back to courses', on.quit],
     ]);
@@ -724,7 +724,7 @@ export class UI {
     E.prog.style.width = `${prog * 100}%`;
     E.progMark.style.left = `${prog * 100}%`;
     this.setText('crs', E.crs, def.name);
-    this.setText('time', E.time, fmtTime(g.runTime));
+    this.setText('time', E.time, `Run ${g.lap || 1}`);
     this.setText('score', E.score, fmt(sc.score));
     // medal target: progress toward the next medal
     const got = medalFor(def, sc.score);
@@ -797,6 +797,8 @@ export class UI {
       if (Math.abs(fl) > 0.13) parts.push(`${fl > 0 ? 'Back' : 'Front'} ${Math.abs(fl).toFixed(1)}`);
       if (sk.air.grab >= 0) parts.push(GRABS[sk.air.grab]);
       liveText = parts.join('  /  ');
+    } else if (sk.mode === 'ground' && Math.abs(sk.press) > 0.6 && sk.pressDist > 0.5) {
+      liveText = `${sk.press > 0 ? 'Nose' : 'Tail'} Press  ${sk.pressDist.toFixed(1)} m`;
     } else if (sk.mode === 'rail') {
       liveText = `${sc.railLive ? ['50-50', 'Lipslide', 'Switch 50-50', 'Boardslide'][sc.railLive.stance] : ''}  ${sk.rail.dist.toFixed(1)} m`;
     }
@@ -841,6 +843,15 @@ export class UI {
       void E.count.offsetWidth;
       E.count.style.animation = '';
     }
+  }
+
+  // a soft white-out between laps
+  fade(on) {
+    if (!this.fadeEl) {
+      this.fadeEl = h('<div class="lift-fade"></div>');
+      this.root.appendChild(this.fadeEl);
+    }
+    this.fadeEl.classList.toggle('on', on);
   }
 
   clearFeed() {

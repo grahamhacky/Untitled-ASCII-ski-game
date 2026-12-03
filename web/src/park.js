@@ -264,19 +264,15 @@ export function buildPark(course, scene, quality) {
     }
     const tex = bannerTexture(text, sub, bg, '#ffffff');
     const bm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
-    const tex2 = tex.clone();
-    tex2.wrapS = THREE.RepeatWrapping;
-    tex2.repeat.x = -1;
-    tex2.offset.x = 1;
-    const bm2 = new THREE.MeshStandardMaterial({ map: tex2, roughness: 0.6 });
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 0.5, 1.6, 0.25), [postMat, postMat, postMat, postMat, bm, bm2]);
+    // box faces are mapped to read correctly from outside, so both sides share it
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 0.5, 1.6, 0.25), [postMat, postMat, postMat, postMat, bm, bm]);
     banner.position.set(cx, y + 6.6, -s);
     banner.castShadow = true;
     g.add(banner);
     group.add(g);
   };
   arch(2, 'SENJE', course.def.name.toUpperCase(), '#14161a');
-  arch(course.finishS, 'FINISH', 'SENJE FREESTYLE', '#d9481c');
+  arch(course.finishS, 'CHAIRLIFT', 'RIDE IT AGAIN', '#d9481c');
 
   // safety fence around the finish arena
   const fenceMat = new THREE.MeshStandardMaterial({ color: 0xff5a14, roughness: 0.7, transparent: true, opacity: 0.88, side: THREE.DoubleSide });

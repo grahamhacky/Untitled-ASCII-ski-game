@@ -60,7 +60,7 @@ export class TerrainBuilder {
     this.course = course;
     this.scene = scene;
     this.res = quality.terrainRes;
-    this.material = makeSnowMaterial(sunDir);
+    this.material = makeSnowMaterial(sunDir, quality.pom ?? 12);
     this.cols = buildColumns(course.halfWidth, this.res);
     this.group = new THREE.Group();
     this.group.name = 'terrain';

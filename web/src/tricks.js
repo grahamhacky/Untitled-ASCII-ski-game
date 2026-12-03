@@ -133,6 +133,11 @@ export class Scorer {
         this.add(nameAir(a), scoreAir(a), a.quality);
         return;
       }
+      case 'press': {
+        const pts = Math.round(60 + Math.min(e.dist, 30) * 18);
+        this.add(`${e.nose ? 'Nose' : 'Tail'} Press`, pts, e.dist > 8 ? 'perfect' : 'clean');
+        return;
+      }
       case 'railOn':
         this.railLive = { kind: e.kind, stance: e.stance, spinOn: e.spinOn };
         this.groundT = 0;
@@ -165,7 +170,8 @@ export class Scorer {
       this.banner.t += dt;
       if (this.banner.t > 2.4) this.banner = null;
     }
-    if (skier.mode === 'ground') this.groundT += dt;
+    // a held press keeps the combo alive
+    if (skier.mode === 'ground' && !(Math.abs(skier.press) > 0.6 && skier.pressDist > 0)) this.groundT += dt;
     if (this.chain.length && this.groundT > COMBO_WINDOW && skier.mode === 'ground') this.bank();
   }
 

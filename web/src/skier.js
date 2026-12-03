@@ -58,6 +58,8 @@ export class Skier {
     this.compress = 0; // leg compression from impacts, 0..1
     this.charge = 0;
     this.chargeSpin = 0;
+    this.press = 0; // -1 tail press .. +1 nose press
+    this.pressDist = 0;
     this.jumpHeld = false;
     this.air = null;
     this.rail = null;
@@ -219,6 +221,13 @@ export class Skier {
     this.skid = clamp((1 - hold) * 1.8 + this.brake * clamp(spd / 8, 0, 1.2) + Math.abs(this.edge) * 0.35 * clamp(spd / 20, 0, 1), 0, 1.5);
     this.updateLean(turn, dt);
 
+    // presses: hold the tail grab (or the Japan grab) on the snow to sit back
+    // on the tails or lean onto the noses
+    const pressT = inp.grab === 2 ? -1 : inp.grab === 3 ? 1 : 0;
+    this.press = lerp(this.press, pressT, 1 - Math.exp(-9 * dt));
+    if (Math.abs(this.press) > 0.6 && spd > 2) this.pressDist += spd * dt;
+    else if (pressT === 0) this.endPress();
+
     // pop
     if (inp.jump) {
       if (!this.jumpHeld) this.charge = 0;
@@ -306,7 +315,18 @@ export class Skier {
     }
   }
 
+  // report a held press once it ends
+  endPress() {
+    if (this.pressDist > 1.5) this.emit('press', { nose: this.press > 0, dist: this.pressDist });
+    this.pressDist = 0;
+  }
+
   takeoff(popped) {
+    // a press survives the little hops over rollers; a real air ends it
+    if (popped) {
+      this.endPress();
+      this.press = 0;
+    }
     this.mode = 'air';
     this.air = {
       t: 0,
@@ -491,6 +511,10 @@ export class Skier {
     this.mode = 'ground';
     this.air = null;
     this.groundT = 0;
+    if (a.t > 0.35) {
+      this.endPress();
+      this.press = 0;
+    }
     this.compress = clamp(this.compress + 0.25 + into * 0.06, 0, 1);
     this.landFx = 0.4;
     this.emit('land', { air, crash: false, impact: into, quality });
@@ -689,6 +713,8 @@ export class Skier {
   doCrash(kind, reason, air = null) {
     if (this.mode === 'crash') return;
     this.mode = 'crash';
+    this.press = 0;
+    this.pressDist = 0;
     this.crash = { kind, reason, t: 0, vel: { ...this.vel } };
     this.air = null;
     this.rail = null;
