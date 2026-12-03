@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { DEG, lerp, clamp } from './util.js';
+import { ATMO } from './world.js';
 
 export class Atmosphere {
   constructor(renderer, scene, def, quality) {
@@ -85,6 +86,9 @@ export class Atmosphere {
     scene.fog = new THREE.FogExp2(fogCol, def.fog);
     this.fogBase = def.fog;
     scene.background = null;
+    ATMO.uSunDirW.value.copy(this.sunDir);
+    const fl = (fogCol.r + fogCol.g + fogCol.b) / 3;
+    ATMO.uSunScat.value.copy(this.sunColor).multiplyScalar(fl * (def.snowfall ? 0.4 : 1.0) * lerp(0.5, 1.0, clamp(def.sun.elev / 25, 0, 1)));
   }
 
   sampleHorizon(envScene) {

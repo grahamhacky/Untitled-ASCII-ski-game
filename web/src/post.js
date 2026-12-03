@@ -18,18 +18,39 @@ const GradeShader = {
     uGrain: { value: 0.022 },
     uFlash: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
+    uFocus: { value: new THREE.Vector2(0.5, 0.5) },
+    uBlur: { value: 0 },
+    uCA: { value: 0.0004 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uVignette, uGrain, uFlash;
-    uniform vec2 uRes;
+    uniform float uTime, uVignette, uGrain, uFlash, uBlur, uCA;
+    uniform vec2 uRes, uFocus;
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
+      vec2 asp = vec2(uRes.x / uRes.y, 1.0);
+      vec2 dir = vUv - uFocus;
+      float edge = smoothstep(0.12, 0.75, length(dir * asp));
+      // motion blur at speed: the world streams away from the point the
+      // rider is heading for, the centre of the frame stays sharp
+      float amt = uBlur * edge;
+      if (amt > 0.002) {
+        vec4 acc = c;
+        float jit = hash(vUv * uRes + uTime) * 0.5;
+        for (int i = 1; i < 8; i++) {
+          acc += texture2D(tDiffuse, vUv - dir * amt * ((float(i) + jit) / 8.0));
+        }
+        c = acc / 8.0;
+      }
+      // lateral chromatic aberration of a real lens, only toward the corners
+      vec2 ca = (vUv - 0.5) * uCA * edge;
+      c.r = mix(c.r, texture2D(tDiffuse, vUv + ca).r, 0.85);
+      c.b = mix(c.b, texture2D(tDiffuse, vUv - ca).b, 0.85);
       // vignette in linear light, oval to the frame
       vec2 q = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
       float v = smoothstep(0.35, 1.25, length(q));
@@ -66,6 +87,17 @@ export class Post {
       const half = quality.ao > 1 ? 1 : 0.5;
       const setSize = ao.setSize.bind(ao);
       ao.setSize = (w, h) => setSize(Math.max(2, Math.round(w * half)), Math.max(2, Math.round(h * half)));
+      // alpha-cut foliage would read as solid cards in the AO depth pass
+      const hide = ao._overrideVisibility.bind(ao);
+      ao._overrideVisibility = () => {
+        hide();
+        scene.traverse((o) => {
+          if (o.userData.noAO && o.visible) {
+            o.visible = false;
+            ao._visibilityCache.push(o);
+          }
+        });
+      };
       this.ao = ao;
       this.composer.addPass(ao);
     }
@@ -85,6 +117,12 @@ export class Post {
     this.composer.setSize(w, h);
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.grade.uniforms.uRes.value.set(s.x, s.y);
+  }
+
+  // focus: where the motion streams from, in uv; amount: 0..1
+  motion(fx, fy, amount) {
+    this.grade.uniforms.uFocus.value.set(fx, fy);
+    this.grade.uniforms.uBlur.value = amount * 0.07;
   }
 
   draw(time, flash = 0) {

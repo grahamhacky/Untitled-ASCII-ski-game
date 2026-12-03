@@ -18,12 +18,13 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI, pb, medalFor } from './ui.js';
 import { clamp } from './util.js';
+import { ATMO, patchScene, FarShadow } from './world.js';
 
 const QUALITY = {
-  low: { pom: 0, ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
-  medium: { pom: 10, ao: 0, pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
-  high: { pom: 14, ao: 1, pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
-  ultra: { pom: 20, ao: 2, pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
+  low: { treeNear: 40, treeMid: 180, far: 0, pom: 0, ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
+  medium: { treeNear: 55, treeMid: 220, far: 2048, pom: 10, ao: 0, pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
+  high: { treeNear: 75, treeMid: 260, far: 4096, pom: 14, ao: 1, pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
+  ultra: { treeNear: 100, treeMid: 320, far: 4096, pom: 20, ao: 2, pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
 };
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
@@ -48,8 +49,8 @@ class Game {
     this.canvas = document.getElementById('view');
     const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.3;
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.toneMappingExposure = 0.25;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     this.renderer = r;
@@ -133,6 +134,8 @@ class Game {
       }
     });
     if (this.atmo) this.atmo.dispose();
+    if (this.far) this.far.dispose();
+    this.far = null;
     if (this.post) this.post.dispose();
     this.scene = null;
   }
@@ -182,18 +185,28 @@ class Game {
     say(0.76, 'Planting the forest');
     await nextFrame();
     if (stale()) return;
-    buildProps(course, scene, q);
+    const props = buildProps(course, scene, q);
+    this.props = props;
     say(0.86, 'Building the park');
     await nextFrame();
     if (stale()) return;
     this.park = buildPark(course, scene, q);
-    scene.add(buildCarved(course, tb.material, q));
+    const carved = buildCarved(course, tb.material, q);
+    scene.add(carved);
     this.rider = new Rider(scene, course, this.settings.outfit);
     this.fx = new Effects(scene, course, this.atmo, q);
     this.skier = new Skier(course);
     this.scorer = new Scorer();
     this.chase = new ChaseCam(this.camera, course);
     this.chase.distance = this.settings.camera;
+    patchScene(scene);
+    if (q.far) {
+      say(0.9, 'Casting the shadows');
+      await nextFrame();
+      if (stale()) return;
+      props.userData.lod(null);
+      this.far = new FarShadow(this.renderer, scene, this.atmo.sunDir, [props, this.park.group, carved], q.far);
+    }
     this.post = new Post(this.renderer, scene, this.camera, q);
     this.resize();
     say(0.95, 'Waxing the skis');
@@ -218,6 +231,23 @@ class Game {
       this.pendingRide = false;
       this.startRun();
     }
+  }
+
+  // speed blur streams from the point ahead of the rider's travel
+  updateMotionBlur(dt) {
+    const riding = this.state === 'ride' || this.state === 'lift';
+    const sk = this.skier;
+    const v = sk.vel;
+    const spd = Math.hypot(v.x, v.y, v.z);
+    const want = riding && !this.settings.noBlur ? clamp((spd - 9) / 22, 0, 1) : 0;
+    this.blurAmt = (this.blurAmt || 0) + (want - (this.blurAmt || 0)) * Math.min(1, dt * 4);
+    const p = this._fp || (this._fp = new THREE.Vector3());
+    if (spd > 0.5) p.set(v.x / spd, v.y / spd, v.z / spd).multiplyScalar(60).add(this.camera.position);
+    else this.camera.getWorldDirection(p).multiplyScalar(60).add(this.camera.position);
+    p.project(this.camera);
+    const fx = p.z < 1 ? clamp(p.x * 0.5 + 0.5, -0.2, 1.2) : 0.5;
+    const fy = p.z < 1 ? clamp(p.y * 0.5 + 0.5, -0.2, 1.2) : 0.5;
+    this.post.motion(fx, fy, this.blurAmt);
   }
 
   titleCenter() {
@@ -492,6 +522,10 @@ class Game {
       this.park.update(this.time);
     }
     this.atmo.follow(new THREE.Vector3(this.skier.pos.x, this.skier.pos.y, this.skier.pos.z));
+    ATMO.uNearC.value.copy(this.atmo.sun.target.position);
+    ATMO.uNearR.value = this.atmo.shadowSize;
+    ATMO.uFogH.value = this.camera.position.y;
+    this.props.userData.lod(this.camera.position);
     this.audio.update(this.skier, this.state === 'ride' || this.state === 'lift');
     if (this.noticeT > 0) {
       this.noticeT -= dt;
@@ -514,6 +548,7 @@ class Game {
       this.ui.updateHud(this);
     }
     this.flash = Math.max(0, this.flash - dt * 3);
+    this.updateMotionBlur(dt);
     this.post.draw(this.time, this.flash * 0.6);
     this.input.endFrame();
     this.adaptQuality(real);

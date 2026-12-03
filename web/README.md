@@ -35,6 +35,32 @@ time, see a session summary (and keep riding from it), or start a new session.
   snow kicked off the lip at takeoff, a ring of powder on landing, ice chips
   on rails, gusts lifting loose snow off the surface, and the rider's breath.
 
+## Light and landscape
+
+- **Shadows across the whole course.** The sun's sharp shadow map follows the
+  rider. Beyond it, the shadows of every tree, rock and park feature are baked
+  once per course into a large shadow map seen from the sun and filtered
+  softly, so the forest throws long shadows across the snow as far as you can
+  see (medium and up).
+- **Atmosphere.** Height fog thickens in the valley below you and thins
+  toward the peaks, glows warm toward the sun, and turns the far ranges blue.
+  Tone mapping is Khronos PBR Neutral, which keeps snow white instead of
+  shifting it toward yellow.
+- **Mountains.** Steep faces are bare, layered rock with snow caught on
+  broken ledges and streaked down the gullies; the rock detail is
+  procedural, so it holds up at any distance.
+- **Spruce forest.** Every tree is built from a dark core and whorls of
+  branch cards textured with procedurally drawn fronds (shoots and thousands
+  of needles), with snow settled on the needles, crossing sprays for depth
+  and curtains of hanging branchlets under the lower boughs. Light glows
+  through the needles against the sun. The foliage texture has hand-built
+  mipmaps that keep its coverage, so trees never thin out with distance.
+  Three levels of detail: full trees around the camera, lighter ones along
+  the nearby run and the lightest for the far forest.
+- **Camera.** Speed blur streams outward from where you are heading once you
+  are going fast; a touch of lens fringing toward the corners, bloom, grain
+  and vignette.
+
 ## Rider animation
 
 The pose is procedural and reacts to what you do: a crouch while charging the

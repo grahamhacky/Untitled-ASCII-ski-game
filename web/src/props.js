@@ -3,122 +3,11 @@
 // map only ever process what is nearby.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, Noise2, clamp, lerp } from './util.js';
-import { barkNormal, rockNormal } from './snow.js';
+import { rockNormal } from './snow.js';
+import { sprucePairs, spruceMaterials } from './trees.js';
 
 const STRETCH = 80;
-
-// --- conifer -----------------------------------------------------------------
-
-function coniferGeometry(seed, opts) {
-  const R = mulberry32(seed);
-  const N = new Noise2(seed);
-  const parts = [];
-  const height = opts.height;
-  // trunk
-  const trunk = new THREE.CylinderGeometry(0.07, 0.2, height * 0.55, 8, 4);
-  trunk.translate(0, height * 0.27, 0);
-  paint(trunk, [0.2, 0.14, 0.1]);
-  parts.push(trunk);
-  // branch tiers, from wide at the bottom to a spire at the top
-  const tiers = opts.tiers;
-  for (let t = 0; t < tiers; t++) {
-    const k = t / (tiers - 1);
-    const y0 = lerp(height * 0.16, height * 0.86, Math.pow(k, 0.92));
-    const rad = lerp(opts.radius, 0.28, Math.pow(k, 0.85)) * (0.9 + R() * 0.2);
-    const h = lerp(height * 0.24, height * 0.16, k);
-    const segs = 22;
-    const g = new THREE.BufferGeometry();
-    const pos = [];
-    const col = [];
-    const idx = [];
-    // apex
-    pos.push(0, y0 + h, 0);
-    col.push(0, 0, 0);
-    const ring = (rr, yy, jag, droop) => {
-      const start = pos.length / 3;
-      for (let i = 0; i < segs; i++) {
-        const a = (i / segs) * Math.PI * 2 + t * 0.7;
-        // alternate branch tips and gaps, with noise
-        const tip = i % 2 === 0 ? 1 : 1 - jag;
-        const n = N.n(Math.cos(a) * 2 + t * 3, Math.sin(a) * 2) * 0.25;
-        const r = rr * (tip + n);
-        pos.push(Math.cos(a) * r, yy - (i % 2 === 0 ? droop : 0) + n * 0.2, Math.sin(a) * r);
-        col.push(0, 0, 0);
-      }
-      return start;
-    };
-    const mid = ring(rad * 0.55, y0 + h * 0.45, 0.25, h * 0.08);
-    const outer = ring(rad, y0, 0.4, h * 0.22);
-    const under = ring(rad * 0.35, y0 + h * 0.05, 0.1, 0);
-    for (let i = 0; i < segs; i++) {
-      const i1 = (i + 1) % segs;
-      idx.push(0, mid + i1, mid + i);
-      idx.push(mid + i, mid + i1, outer + i);
-      idx.push(mid + i1, outer + i1, outer + i);
-      // underside back to the trunk
-      idx.push(outer + i, outer + i1, under + i);
-      idx.push(outer + i1, under + i1, under + i);
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    // foliage reads better with normals bent outward from the trunk
-    const p = g.attributes.position;
-    const nn = g.attributes.normal;
-    const c = g.attributes.color;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const y = p.getY(i);
-      const z = p.getZ(i);
-      const l = Math.hypot(x, (y - y0) * 0.6, z) || 1;
-      const bx = lerp(nn.getX(i), x / l, 0.55);
-      const by = lerp(nn.getY(i), ((y - y0) * 0.6) / l + 0.35, 0.55);
-      const bz = lerp(nn.getZ(i), z / l, 0.55);
-      const bl = Math.hypot(bx, by, bz);
-      nn.setXYZ(i, bx / bl, by / bl, bz / bl);
-      // snow sits on the upper faces; inner needles are darker
-      const outerK = clamp(Math.hypot(x, z) / rad, 0, 1);
-      const up = nn.getY(i);
-      const snow = clamp((up - 0.35) * 2.2, 0, 1) * opts.snow * (0.55 + 0.45 * N.n(x * 3 + 5, z * 3 + t) + 0.45) * (i < 1 + segs ? 1 : 0.8);
-      let r = lerp(0.05, 0.11, outerK);
-      let gg = lerp(0.1, 0.19, outerK);
-      let b = lerp(0.08, 0.12, outerK);
-      if (y < y0 + h * 0.06 && Math.hypot(x, z) < rad * 0.5) {
-        r *= 0.5;
-        gg *= 0.5;
-        b *= 0.5;
-      }
-      const sn = clamp(snow, 0, 1);
-      c.setXYZ(i, lerp(r, 0.93, sn), lerp(gg, 0.95, sn), lerp(b, 0.98, sn));
-    }
-    parts.push(g.toNonIndexed());
-  }
-  const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)).map(stripUV), false);
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-function stripUV(g) {
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', g.attributes.position);
-  out.setAttribute('normal', g.attributes.normal || g.computeVertexNormals() || g.attributes.normal);
-  out.setAttribute('color', g.attributes.color);
-  return out;
-}
-
-function paint(g, rgb) {
-  const n = g.attributes.position.count;
-  const c = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    c[i * 3] = rgb[0];
-    c[i * 3 + 1] = rgb[1];
-    c[i * 3 + 2] = rgb[2];
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-}
 
 // --- rock --------------------------------------------------------------------
 
@@ -179,12 +68,8 @@ export function buildProps(course, scene, quality) {
   const group = new THREE.Group();
   group.name = 'props';
   scene.add(group);
-  const treeVariants = [
-    coniferGeometry(11, { height: 9, radius: 2.3, tiers: quality.treeTiers, snow: 0.9 }),
-    coniferGeometry(23, { height: 11.5, radius: 2.6, tiers: quality.treeTiers + 1, snow: 0.6 }),
-    coniferGeometry(37, { height: 7.5, radius: 2.0, tiers: quality.treeTiers - 1, snow: 1.0 }),
-  ];
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+  const pairs = sprucePairs(quality);
+  const { mat: treeMat, depth: treeDepth } = spruceMaterials(quality);
   const rockVariants = [rockGeometry(5), rockGeometry(19), rockGeometry(44), rockGeometry(71)];
   const rockMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -210,25 +95,125 @@ export function buildProps(course, scene, quality) {
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(t);
   }
+  // Three levels of detail. Distant stretches of forest use the lightest tree,
+  // nearer stretches the mid one, and the trees right around the camera are
+  // pulled out of their stretch into one set of full-detail meshes, rebuilt as
+  // the camera moves.
+  const stretches = [];
+  const all = [];
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   for (const [key, list] of buckets) {
     const k = ((key % 4) + 4) % 4;
-    const mesh = new THREE.InstancedMesh(treeVariants[k], treeMat, list.length);
+    const si = Math.floor(key / 4);
+    const [lo, fa] = [1, 2].map((lod) => {
+      const mesh = new THREE.InstancedMesh(pairs[k][lod], treeMat, list.length);
+      mesh.customDepthMaterial = treeDepth;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.noAO = true;
+      return mesh;
+    });
     list.forEach((t, i) => {
       e.set((R() - 0.5) * 0.06, t.r, (R() - 0.5) * 0.06);
       q.setFromEuler(e);
       sc.set(t.s * (0.9 + R() * 0.2), t.s, t.s * (0.9 + R() * 0.2));
       m4.compose(v3.set(t.x, t.y - 0.4, t.z), q, sc);
-      mesh.setMatrixAt(i, m4);
       const l = 0.85 + R() * 0.3;
-      tint.setRGB(l, l * (0.97 + R() * 0.06), l);
-      mesh.setColorAt(i, tint);
+      tint.setRGB(l, l * (0.97 + R() * 0.06), l * (0.96 + R() * 0.06));
+      for (const mesh of [lo, fa]) {
+        mesh.setMatrixAt(i, m4);
+        mesh.setColorAt(i, tint);
+      }
+      all.push({ k, x: t.x, z: t.z, m: m4.clone(), c: tint.clone(), lo, fa, i, hi: false });
     });
+    for (const mesh of [lo, fa]) {
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+    }
+    fa.visible = false;
+    stretches.push({ s: (si + 0.5) * STRETCH, lo, fa });
+  }
+  const CELL = 20;
+  const grid = new Map();
+  all.forEach((t, id) => {
+    const key = Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(id);
+  });
+  const hiR = quality.treeNear ?? 70;
+  const cap = Math.max(64, Math.ceil(Math.PI * hiR * hiR * 0.06));
+  const his = pairs.map((p) => {
+    const mesh = new THREE.InstancedMesh(p[0], treeMat, cap);
+    mesh.customDepthMaterial = treeDepth;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
+    mesh.userData.noAO = true;
+    mesh.count = 0;
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), hiR + 20);
     group.add(mesh);
-  }
-
+    return mesh;
+  });
+  let near = new Set();
+  const last = new THREE.Vector3(1e9, 0, 0);
+  const midR = quality.treeMid ?? 260;
+  // cam: the camera position, or null for the mid trees everywhere
+  group.userData.lod = (cam) => {
+    const camS = cam ? -cam.z : null;
+    for (const st of stretches) {
+      const mid = camS == null || Math.abs(st.s - camS) < midR;
+      st.lo.visible = mid;
+      st.fa.visible = !mid;
+    }
+    if (cam && cam.distanceToSquared(last) < 9) return;
+    if (cam) last.copy(cam);
+    const next = new Set();
+    if (cam) {
+      const c0 = Math.floor((cam.x - hiR) / CELL), c1 = Math.floor((cam.x + hiR) / CELL);
+      const r0 = Math.floor((cam.z - hiR) / CELL), r1 = Math.floor((cam.z + hiR) / CELL);
+      for (let cx = c0; cx <= c1; cx++) {
+        for (let cz = r0; cz <= r1; cz++) {
+          const ids = grid.get(cx + ',' + cz);
+          if (!ids) continue;
+          for (const id of ids) {
+            const t = all[id];
+            if ((t.x - cam.x) ** 2 + (t.z - cam.z) ** 2 < hiR * hiR) next.add(id);
+          }
+        }
+      }
+    }
+    const dirty = new Set();
+    for (const id of near) {
+      if (next.has(id)) continue;
+      const t = all[id];
+      t.lo.setMatrixAt(t.i, t.m);
+      t.fa.setMatrixAt(t.i, t.m);
+      dirty.add(t.lo).add(t.fa);
+    }
+    for (const id of next) {
+      if (near.has(id)) continue;
+      const t = all[id];
+      t.lo.setMatrixAt(t.i, ZERO);
+      t.fa.setMatrixAt(t.i, ZERO);
+      dirty.add(t.lo).add(t.fa);
+    }
+    for (const m of dirty) m.instanceMatrix.needsUpdate = true;
+    near = next;
+    const n = [0, 0, 0];
+    for (const id of near) {
+      const t = all[id];
+      const mesh = his[t.k];
+      if (n[t.k] >= cap) continue;
+      mesh.setMatrixAt(n[t.k], t.m);
+      mesh.setColorAt(n[t.k], t.c);
+      n[t.k]++;
+    }
+    his.forEach((mesh, k) => {
+      mesh.count = n[k];
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (cam) mesh.boundingSphere.center.copy(cam);
+    });
+  };
   const rb = new Map();
   for (const r of course.rocks) {
     const key = Math.floor(-r.z / STRETCH) * 4 + r.k;

@@ -3,6 +3,7 @@
 // walls. A separate, much larger mesh carries the distant mountains.
 
 import * as THREE from 'three';
+import { patchWorldMaterial } from './world.js';
 import { clamp, lerp, sstep, Noise2 } from './util.js';
 import { makeSnowMaterial, rockNormal } from './snow.js';
 
@@ -208,7 +209,7 @@ export function buildBackdrop(course, scene) {
   const N = new Noise2(course.def.seed + 5);
   const mid = course.finishS * 0.5;
   const size = 14000;
-  const n = 220;
+  const n = 380;
   const geo = new THREE.PlaneGeometry(size, size, n, n);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
@@ -285,20 +286,76 @@ export function buildBackdrop(course, scene) {
   // world-space uv for the normal map
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) * 0.02, p.getZ(i) * 0.02);
-  // aerial perspective for the far ranges: thinner than the valley fog and
-  // capped, so the peaks keep their silhouette against the sky instead of
-  // dissolving into the fog colour while the sky behind them stays blue
+  // rock: steep faces show bare, layered stone with snow caught on the ledges
+  // and streaked down the gullies; the shading detail is procedural so it holds
+  // up at any distance
   mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <fog_fragment>',
-      `#ifdef USE_FOG
-  float bdK = fogDensity * 0.35 * vFogDepth;
-  float bdF = min(1.0 - exp(-bdK * bdK), 0.8);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, bdF);
-#endif`
-    );
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBW;\nvarying vec3 vBN;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvBW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvBN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vBW;
+varying vec3 vBN;
+float bH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float bN(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bH(i), bH(i + vec2(1, 0)), u.x), mix(bH(i + vec2(0, 1)), bH(i + vec2(1, 1)), u.x), u.y);
+}
+float bF(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * bN(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  return s;
+}
+float rockMask;
+vec3 rockN;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec3 wn = normalize(vBN);
+  float steep = 1.0 - wn.y;
+  vec2 fl = normalize(wn.xz + 1e-4);
+  vec2 q = vec2(dot(vBW.xz, vec2(-fl.y, fl.x)), dot(vBW.xz, fl));
+  // gullies: streaks running down the fall line
+  float gully = bF(vec2(q.x * 0.03, q.y * 0.004));
+  float n1 = bF(vBW.xz * 0.006);
+  float n2 = bF(vBW.xz * 0.05 + vBW.y * 0.01);
+  rockMask = smoothstep(0.17, 0.3, steep + (n1 - 0.5) * 0.28 - (gully - 0.5) * 0.35);
+  // ledges hold snow: the layers of the rock alternate bare and white
+  float layer = sin(vBW.y * 0.06 + n1 * 9.0 + n2 * 2.5);
+  float ledges = smoothstep(0.7, 0.98, layer) * smoothstep(0.45, 0.7, bF(vBW.xz * 0.012 + 3.7));
+  rockMask *= 1.0 - ledges * (1.0 - smoothstep(0.4, 0.65, steep)) * 0.8;
+  vec3 rock = mix(vec3(0.085, 0.082, 0.08), vec3(0.24, 0.225, 0.21), clamp(n2 * 1.25 - 0.1 + layer * 0.12, 0.0, 1.0));
+  rock = mix(rock, rock * vec3(1.15, 1.0, 0.82), smoothstep(0.55, 0.75, bN(vBW.xz * 0.02)) * 0.5);
+  diffuseColor.rgb = mix(diffuseColor.rgb, rock, rockMask);
+}`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+{
+  // fractured stone, from the gradient of the noise across the face
+  vec2 p = vBW.xz * 0.035 + vec2(vBW.y * 0.02);
+  float e = 0.35;
+  float h0 = bF(p), hx = bF(p + vec2(e, 0.0)), hz = bF(p + vec2(0.0, e));
+  vec3 wn = inverseTransformDirection(normal, viewMatrix);
+  wn.x -= (hx - h0) / e * 1.4 * rockMask;
+  wn.z -= (hz - h0) / e * 1.4 * rockMask;
+  wn.y += sin(vBW.y * 0.23 + h0 * 11.0) * 0.06 * rockMask;
+  normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
+}`
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.75, rockMask);');
   };
-  mat.customProgramCacheKey = () => 'senje-backdrop-v1';
+  mat.customProgramCacheKey = () => 'senje-backdrop-v2';
+  // aerial perspective for the far ranges: thinner than the valley haze and
+  // capped, so the peaks keep their silhouette against the sky
+  patchWorldMaterial(mat, { fogScale: 0.35, fogCap: 0.8, farShadow: false });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.z = -mid;
   mesh.receiveShadow = false;
