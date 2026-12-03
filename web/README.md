@@ -91,8 +91,15 @@ nose and tail presses that pivot the skis on their tips or tails.
 
 ## Play
 
-Open `dist/index.html` in a recent desktop browser (Chrome, Edge or Firefox).
-It is a single self-contained file and runs straight from disk.
+**Windows:** double-click `SENJE-Freestyle.exe` in the repository root. The
+game opens in its own window (no tabs or address bar); close the window to
+quit. Saves and settings are kept between sessions. The exe uses Microsoft
+Edge, which ships with Windows 10 and 11, or Chrome if Edge is missing; it
+installs nothing.
+
+**Any browser:** open `dist/index.html` in a recent desktop browser (Chrome,
+Edge or Firefox). It is a single self-contained file and runs straight from
+disk.
 
 ## Courses
 
@@ -172,6 +179,7 @@ pop out of it into the next feature.
 npm install
 npm run build   # writes dist/index.html
 npm test        # headless physics checks: every jump, every rail, full runs
+npm run desktop # rebuilds the game and ../SENJE-Freestyle.exe (needs Go)
 ```
 
 The original Go version in the repository root is unchanged.

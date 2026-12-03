@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
-    "test": "node test/sim.test.mjs"
+    "test": "node test/sim.test.mjs",
+    "desktop": "npm run build && cp dist/index.html ../cmd/freestyle/game.html && cd .. && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags \"-H windowsgui -s -w\" -o SENJE-Freestyle.exe ./cmd/freestyle"
   },
   "dependencies": {
     "three": "0.187.0"
