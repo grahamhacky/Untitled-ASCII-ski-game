@@ -106,7 +106,7 @@ export class TerrainBuilder {
         const z = -s;
         const k = (i * nc + j) * 3;
         P[k] = x;
-        P[k + 1] = c.H(x, z);
+        P[k + 1] = c.Hrender(x, z);
         P[k + 2] = z;
       }
     }

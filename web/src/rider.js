@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, damp, wrapPI } from './util.js';
 import { fabricNormal } from './snow.js';
+import { createBody } from './body.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -375,71 +376,10 @@ export class Rider {
       binding: new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.4, metalness: 0.4 }),
     };
     this.M = M;
-    const parts = [];
-    const add = (geo, mat, a, b, hint, opts = {}) => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
-      parts.push({ mesh, a, b, hint, len: opts.len || 1, stretch: opts.stretch, offset: opts.offset });
-      return mesh;
-    };
-    // torso: a jacket with broad shoulders and a slightly flared hem
-    const torso = lathe([
-      [-0.1, 0.0], [-0.1, 0.15], [-0.04, 0.172], [0.06, 0.162], [0.18, 0.168], [0.3, 0.19], [0.38, 0.2], [0.45, 0.16], [0.5, 0.08], [0.52, 0.0],
-    ], 24);
-    torso.scale(1.12, 1, 0.78);
-    add(torso, M.jacket, J.pelvis, J.neck, 'fwd', { len: 0.52 });
-    // chest panel in the second colour
-    const yoke = lathe([[0.27, 0.0], [0.27, 0.196], [0.36, 0.206], [0.44, 0.168], [0.5, 0.09], [0.52, 0.0]], 24);
-    yoke.scale(1.13, 1, 0.8);
-    add(yoke, M.jacket2, J.pelvis, J.neck, 'fwd', { len: 0.52 });
-    // hood bunched at the back of the collar
-    const hood = new THREE.TorusGeometry(0.085, 0.045, 10, 18, Math.PI * 1.25);
-    hood.rotateX(Math.PI / 2);
-    hood.rotateY(-Math.PI * 0.12 + Math.PI / 2);
-    hood.translate(0, 0.02, -0.03);
-    add(hood, M.jacket, J.neck, J.head, 'fwd', { len: 1, stretch: false });
-    // pelvis / seat of the pants
-    const seat = new THREE.SphereGeometry(0.16, 20, 14);
-    seat.scale(1.06, 0.8, 0.86);
-    add(seat, M.pants, J.pelvis, J.chest, 'fwd', { len: 1, stretch: false });
-    // legs: baggy pants over the boots
-    add(pill(0.095, 0.11, LEN.thigh, 16), M.pants, J.hipL, J.knL, 'fwd', { len: LEN.thigh });
-    add(pill(0.095, 0.11, LEN.thigh, 16), M.pants, J.hipR, J.knR, 'fwd', { len: LEN.thigh });
-    add(pill(0.105, 0.092, LEN.shin, 16), M.pants, J.knL, J.ftL, 'fwd', { len: LEN.shin, flip: true });
-    add(pill(0.105, 0.092, LEN.shin, 16), M.pants, J.knR, J.ftR, 'fwd', { len: LEN.shin, flip: true });
-    // arms in puffy sleeves
-    add(pill(0.07, 0.078, LEN.upper, 14), M.jacket, J.shL, J.elL, 'down', { len: LEN.upper });
-    add(pill(0.07, 0.078, LEN.upper, 14), M.jacket, J.shR, J.elR, 'down', { len: LEN.upper });
-    add(pill(0.062, 0.068, LEN.fore, 14), M.jacket, J.elL, J.haL, 'down', { len: LEN.fore });
-    add(pill(0.062, 0.068, LEN.fore, 14), M.jacket, J.elR, J.haR, 'down', { len: LEN.fore });
-    // gloves extend past the wrist
-    const glove = new RoundedBoxGeometry(0.085, 0.13, 0.07, 3, 0.03);
-    glove.translate(0, 0.055, 0);
-    add(glove, M.glove, J.haL, J.elL, 'fwd', { len: 1, stretch: false, away: true });
-    add(glove.clone(), M.glove, J.haR, J.elR, 'fwd', { len: 1, stretch: false, away: true });
-    // head: gaiter, helmet, goggles
-    const gaiter = pill(0.072, 0.082, 0.1, 16);
-    add(gaiter, M.gaiter, J.neck, J.head, 'fwd', { len: 0.14 });
-    const helmet = new THREE.SphereGeometry(0.128, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.6);
-    helmet.scale(0.96, 1.02, 1.1);
-    helmet.translate(0, 0.02, -0.01);
-    add(helmet, M.helmet, J.head, J.neck, 'fwd', { len: 1, stretch: false, away: true });
-    const goggleFrame = new THREE.CylinderGeometry(0.129, 0.125, 0.07, 28, 1, true, -1.25, 2.5);
-    goggleFrame.scale(1, 1, 1.12);
-    goggleFrame.translate(0, -0.005, 0.0);
-    add(goggleFrame, M.frame, J.head, J.neck, 'fwd', { len: 1, stretch: false, away: true });
-    const lens = new THREE.CylinderGeometry(0.1335, 0.129, 0.056, 28, 1, true, -1.1, 2.2);
-    lens.scale(1, 1, 1.12);
-    lens.translate(0, -0.005, 0.0);
-    add(lens, M.lens, J.head, J.neck, 'fwd', { len: 1, stretch: false, away: true });
-    const strap = new THREE.CylinderGeometry(0.127, 0.127, 0.035, 28, 1, true, 1.25, Math.PI * 2 - 2.5);
-    strap.scale(0.97, 1, 1.1);
-    strap.translate(0, -0.005, 0);
-    add(strap, M.frame, J.head, J.neck, 'fwd', { len: 1, stretch: false, away: true });
-    this.parts = parts;
+    // the body itself: one skinned figure in full kit (body.js)
+    this.figure = createBody(J, o);
+    for (const m of this.figure.meshes) this.group.add(m);
+    this.parts = [];
 
     // boots and skis follow the ski frames
     const boot = new RoundedBoxGeometry(0.125, 0.2, 0.31, 3, 0.04);
@@ -501,7 +441,8 @@ export class Rider {
   }
 
   setOutfit(i) {
-    for (const p of this.parts) this.group.remove(p.mesh);
+    for (const m of this.figure.meshes) this.group.remove(m);
+    this.figure.dispose();
     for (const b of this.boots) this.group.remove(b);
     for (const s of this.skis) this.group.remove(s);
     for (const p of this.poles) this.group.remove(p);
@@ -523,6 +464,7 @@ export class Rider {
       sk.pos.y = this.ragdoll.pelvis.y - 0.9;
       sk.pos.z = this.ragdoll.pelvis.z;
       this.placeParts();
+      this.updateWind(dt, time);
       this.placePoles(null);
       this.placeLooseSkis();
       return;
@@ -606,6 +548,7 @@ export class Rider {
 
     for (let i = 0; i < NJ; i++) this.world[i].copy(this.local[i]).applyMatrix4(M);
     this.placeParts();
+    this.updateWind(dt, time);
     this.placePoles(q);
     this.placeSkis();
   }
@@ -770,33 +713,17 @@ export class Rider {
 
   // place every body part between its two world joints
   placeParts() {
-    const T = this.tmp;
-    const W = this.world;
-    const fwd = T.v3.set(0, 0, 1);
-    // body forward in world space, from the shoulders and the spine
-    const spineUp = W[J.neck].clone().sub(W[J.pelvis]).normalize();
-    const across = W[J.shL].clone().sub(W[J.shR]).normalize();
-    fwd.crossVectors(across, spineUp).normalize();
-    const m = T.m;
-    for (const p of this.parts) {
-      const a = W[p.a];
-      const b = W[p.b];
-      const y = T.v.copy(b).sub(a);
-      let len = y.length();
-      if (len < 1e-5) continue;
-      y.divideScalar(len);
-      if (p.away) y.negate();
-      let hint = p.hint === 'down' ? fwd.clone().negate().add(spineUp.clone().multiplyScalar(-0.5)) : fwd.clone();
-      const z = hint.sub(y.clone().multiplyScalar(hint.dot(y)));
-      if (z.lengthSq() < 1e-6) z.set(0, 0, 1);
-      z.normalize();
-      const x = new THREE.Vector3().crossVectors(y, z);
-      const sy = p.stretch === false ? 1 : len / p.len;
-      m.makeBasis(x, y.multiplyScalar(sy), z);
-      m.setPosition(a);
-      p.mesh.matrix.copy(m);
-      p.mesh.matrixWorldNeedsUpdate = true;
+    this.figure.pose(this.world);
+  }
+
+  // airflow over the body from how fast the hips are moving, smoothed
+  updateWind(dt, time) {
+    if (!this.windV) this.windV = new THREE.Vector3();
+    if (dt > 0) {
+      const v = this.tmp.v.subVectors(this.prevWorld[J.pelvis], this.world[J.pelvis]).divideScalar(dt);
+      if (v.lengthSq() < 60 * 60) this.windV.lerp(v, 1 - Math.exp(-8 * dt));
     }
+    this.figure.setWind(this.windV, time);
   }
 
   placeSkis() {

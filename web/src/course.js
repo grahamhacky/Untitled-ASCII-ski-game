@@ -394,6 +394,56 @@ export class Course {
     return out;
   }
 
+  // centre-line height of a feature along its length (jumps, gaps and ramps)
+  carvedP(f, u) {
+    if (f.type === 'ramp') {
+      if (u < 0 || u > f.u1) return 0;
+      if (u < f.len) return f.h * smooth(u / f.len);
+      return f.h * (1 - smooth(clamp((u - f.len) / 1.2, 0, 1)));
+    }
+    const pr = f.prof;
+    const fi = u / pr.step;
+    if (fi < 0 || fi >= pr.arr.length - 1) return 0;
+    const i = Math.floor(fi);
+    return pr.arr[i] + (pr.arr[i + 1] - pr.arr[i]) * (fi - i);
+  }
+
+  // half width of a carved feature: the kicker, then the table behind it
+  carvedHW(f, u) {
+    if (f.type === 'ramp') return f.w * 0.5;
+    const kw = f.w * 0.5;
+    if (f.type === 'gap') return kw;
+    const lw = f.landW * 0.5;
+    return lerp(kw, lw, sstep(f.prof.lipU - 0.1, f.prof.lipU + 0.35, u));
+  }
+
+  // how far a carved wall leans out from top to bottom: kickers and tables
+  // are cut close to vertical, the low ride-on ramps for rails are bevelled
+  carvedSide(f) {
+    return f.type === 'ramp' ? 0.45 : 0.12;
+  }
+
+  // the snow surface the terrain mesh draws: carved features are drawn as
+  // their own solids, so only what is dug into the slope is kept here
+  Hrender(x, z) {
+    let y = this.terrain(x, z);
+    const s = -z;
+    const b = this.fBuckets[Math.floor((s - this.s0) / 10)];
+    if (b) {
+      const v = x - this.centerX(s);
+      let up = 0;
+      let dn = 0;
+      for (let i = 0; i < b.length; i++) {
+        const f = this.feats[b[i]];
+        const h = this.featH(f, s, v);
+        if (h > up && !f.carved) up = h;
+        else if (h < dn) dn = h;
+      }
+      y += up + dn;
+    }
+    return y;
+  }
+
   featH(f, s, v) {
     const u = s - f.s;
     if (u < f.u0 || u > f.u1) return 0;
@@ -412,7 +462,13 @@ export class Course {
         const kw = f.w * 0.5;
         const lw = f.landW * 0.5;
         let hw, side;
-        if (f.tableW) {
+        if (f.carved) {
+          // carved by the park crew: a solid block with cut walls. The render
+          // mesh in carve.js uses the same outline, so what you see is what
+          // you hit.
+          hw = this.carvedHW(f, u);
+          side = p > 0 ? this.carvedSide(f) : 2 + -p * 3.5;
+        } else if (f.tableW) {
           // a square-cut table: the kicker is cut into the front of a block
           // of snow as wide as the landing, and the walls are near vertical
           hw = u < pr.lipU - 0.1 ? kw : lerp(kw, lw, sstep(pr.lipU - 0.1, pr.lipU + 0.7, u));
@@ -441,11 +497,9 @@ export class Course {
         // ride-on ramp for a rail or a box
         const hw = f.w * 0.5;
         const a = Math.abs(dv);
-        const lat = a < hw ? 1 : a > hw + 1.2 ? 0 : smooth(1 - (a - hw) / 1.2);
-        let p;
-        if (u < f.len) p = f.h * smooth(u / f.len);
-        else p = f.h * (1 - smooth(clamp((u - f.len) / 1.2, 0, 1)));
-        return p * lat;
+        const sd = f.carved ? this.carvedSide(f) : 1.2;
+        const lat = a < hw ? 1 : a > hw + sd ? 0 : smooth(1 - (a - hw) / sd);
+        return this.carvedP(f, u) * lat;
       }
       case 'cliff': {
         // the snow builds up over a long approach and falls off a rock band
@@ -488,13 +542,16 @@ export class Course {
       deck: o.deck ?? 0,
       label: o.label,
       clear: o.kind === 'gap' ? 45 : 12,
+      // park features are cut by hand; backcountry hits stay natural
+      carved: this.def.style !== 'bc',
     };
+    if (f.carved && f.type === 'jump' && !f.tableW) f.tableW = f.landW = o.w * 1.5;
     this.feats.push(f);
     return f;
   }
 
   addRamp(s, v, w, h, len) {
-    const f = { type: 'ramp', s, v, w, h, len, u0: 0, u1: len + 1.3 };
+    const f = { type: 'ramp', s, v, w, h, len, u0: 0, u1: len + 1.3, carved: this.def.style !== 'bc' };
     this.feats.push(f);
     return f;
   }

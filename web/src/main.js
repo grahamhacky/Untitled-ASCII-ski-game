@@ -7,6 +7,7 @@ import { Skier } from './skier.js';
 import { Scorer } from './tricks.js';
 import { TerrainBuilder, buildBackdrop } from './terrain.js';
 import { buildProps } from './props.js';
+import { buildCarved } from './carve.js';
 import { buildPark } from './park.js';
 import { Atmosphere } from './atmosphere.js';
 import { Post } from './post.js';
@@ -186,6 +187,7 @@ class Game {
     await nextFrame();
     if (stale()) return;
     this.park = buildPark(course, scene, q);
+    scene.add(buildCarved(course, tb.material, q));
     this.rider = new Rider(scene, course, this.settings.outfit);
     this.fx = new Effects(scene, course, this.atmo, q);
     this.skier = new Skier(course);

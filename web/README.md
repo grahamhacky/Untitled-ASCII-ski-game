@@ -5,6 +5,23 @@ lighting, a jointed rider with inverse kinematics, a ragdoll on crashes, and
 freestyle physics for carving, spins, flips, grabs and rails. High and Ultra
 quality add ambient occlusion (GTAO) for contact shading.
 
+## Park and rider detail
+
+- **Carved features.** Park kickers, tables, landings and rail ramps are cut
+  as solid snow blocks, not smoothed bumps in the terrain. Decks keep groomer
+  corduroy; the side walls have their own shovel-cut snow material (drag
+  lines, scoops, grain) mapped along the wall, so they never smear. The edges
+  are crisp with a slight bevel, and the physics height field uses the same
+  square profile. Backcountry pillows and cliffs stay natural and rounded.
+- **Rider.** A skinned figure with 13 bones driven by the IK skeleton: a
+  shell jacket with yoke, zip, pockets, hood and collar; separate sleeves;
+  baggy pants that stack over the boots, with seams, cargo pockets and knee
+  darts; gaiter, gloves, and a helmet with vents, brim, ear pads and toric
+  goggles. Cloth folds at the elbows, knees and hem.
+- **Wind.** The pants and jacket react to the airflow from the rider's
+  speed: the leeward side billows and the fabric ripples faster as you go
+  quicker, in the air and on the snow.
+
 ## Play
 
 Open `dist/index.html` in a recent desktop browser (Chrome, Edge or Firefox).

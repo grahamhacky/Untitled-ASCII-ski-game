@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mulberry32 } from './util.js';
 
 // tileable value-noise height field, several octaves
-function tileNoise(size, seed, octaves, persistence = 0.5, first = 0) {
+export function tileNoise(size, seed, octaves, persistence = 0.5, first = 0) {
   const rnd = mulberry32(seed);
   const out = new Float32Array(size * size);
   let amp = 1;
@@ -250,4 +250,30 @@ float vnoise(vec2 p) {
   };
   mat.customProgramCacheKey = () => 'senje-snow-v3';
   return mat;
+}
+
+// the face of snow cut with a shovel and a park crew's cutter: vertical drag
+// marks, broad scoops where the blade bit in, and the grain of packed snow
+let cutWallTex = null;
+export function cutWallNormal() {
+  if (cutWallTex) return cutWallTex;
+  const size = 512;
+  const grain = tileNoise(size, 4211, 5, 0.55, 3);
+  const jit = tileNoise(size, 977, 3, 0.5, 0);
+  const scoop = tileNoise(size, 1313, 2, 0.5, 1);
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const j = jit[y * size + x];
+      // fine vertical drag lines, wandering a little as the blade moved
+      const drag = Math.sin((u + j * 0.03) * Math.PI * 2 * 70) * 0.025 + Math.sin((u + j * 0.05) * Math.PI * 2 * 23) * 0.06;
+      // overlapping blade passes: shallow scoops a hand-width wide
+      const sc = Math.pow(Math.abs(Math.sin((u * 6 + v * 0.8 + scoop[y * size + x] * 0.6) * Math.PI)), 0.5) * 0.35;
+      h[y * size + x] = drag + sc + grain[y * size + x] * 0.45;
+    }
+  }
+  cutWallTex = heightToNormalTexture(h, size, 10);
+  return cutWallTex;
 }
