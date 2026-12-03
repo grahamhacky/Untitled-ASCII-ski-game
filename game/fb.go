@@ -116,7 +116,10 @@ func (c Camera) ProjectS(v V3) (x, y float32) {
 // --- lighting ---
 
 var (
-	SunDir   = V3{0.86, 0.26, -0.45}.Norm()
+	// A sun about 25 degrees up: low enough for warm light and long shadows, high
+	// enough that a bank does not put the whole run in shade, which is what made
+	// the slope read as one grey wash.
+	SunDir   = V3{0.80, 0.42, -0.42}.Norm()
 	SunCol   = [3]float32{1.00, 0.91, 0.76}
 	SkyAmb   = [3]float32{0.26, 0.36, 0.50}
 	FogColor = uint32(0xcbd9e5)
@@ -172,11 +175,15 @@ func fogFor(dir V3) uint32 {
 	return mixCol(FogColor, fogSunCol, s*s*0.85)
 }
 
+// fogK is aerial perspective: snowy air is not clear, and the point where a
+// treeline stops being a black silhouette is what gives a slope its depth. A
+// shallow exponent keeps the run itself readable while still lifting the ridge
+// line a few hundred metres out.
 func fogK(depth float32) float32 {
-	if depth < 60 {
+	if depth < 70 {
 		return 0
 	}
-	return 1 - float32(math.Exp(float64(-(depth-60)/620)))
+	return 1 - float32(math.Exp(float64(-(depth-70)/400)))
 }
 
 // litRGB shades an albedo with sun + sky ambient, a two-lobe snow sheen and a
@@ -188,37 +195,61 @@ func tone(v float32) float32 {
 	if v <= knee {
 		return v
 	}
-	return knee + (1-knee)*(1-float32(math.Exp(float64(-(v-knee)/(1-knee)))))
+	x := (v - knee) / (1 - knee)
+	// (2,2) Pade of exp(-x): within a few percent of the real thing over the
+	// range a highlight ever reaches, and it runs per vertex instead of a libcall
+	e := (1 - x*0.5 + x*x*0.0833333) / (1 + x*0.5 + x*x*0.0833333)
+	return knee + (1-knee)*(1-e)
 }
 
 func litRGB(c uint32, n, viewDir V3, ao float32) (float32, float32, float32) {
+	return litRGBVis(c, n, viewDir, ao, 1)
+}
+
+// litRGBVis is litRGB with a direct-sun visibility and a sky openness, so terrain
+// shadows and hollows run through the same shading model as everything else
+// instead of being painted on afterwards.
+func litRGBVis(c uint32, n, viewDir V3, ao, sunVis float32) (float32, float32, float32) {
 	d := n.Dot(SunDir)
 	if d < 0 {
 		d = 0
 	}
+	d *= sunVis
+	// Snow has the highest albedo of any natural surface: a shaded slope is not
+	// dark, it is lit by the whole sky plus a great deal of bounce off the snow
+	// around it. Without that fill the cast shadows read as dirt on the picture.
 	up := 0.5 + 0.5*n.Y
-	amb := (0.48 + 0.52*up) * ao
-	bounce := (1 - clamp(n.Y, 0, 1)) * 0.070
-	ar := SkyAmb[0]*amb + SunCol[0]*d*1.12 + bounce
-	ag := SkyAmb[1]*amb + SunCol[1]*d*1.12 + bounce*0.92
-	ab := SkyAmb[2]*amb + SunCol[2]*d*1.12 + bounce*0.78
+	amb := (0.78 + 0.62*up) * ao
+	bounce := (1 - clamp(n.Y, 0, 1)) * 0.085
+	ar := SkyAmb[0]*amb + SunCol[0]*d*0.98 + bounce
+	ag := SkyAmb[1]*amb + SunCol[1]*d*0.98 + bounce*0.92
+	ab := SkyAmb[2]*amb + SunCol[2]*d*0.98 + bounce*0.82
 	cr, cg, cb := toRGB(c)
 	r, g, b := cr*ar, cg*ag, cb*ab
 
 	// snow backscatter: the surface brightens looking into the sun
 	if n.Y > 0.45 {
 		bs := viewDir.Dot(SunDir)
-		bs = 1 + bs*0.22*n.Y
+		bs = 1 + bs*0.22*n.Y*sunVis
 		r *= bs
 		g *= bs
 		b *= bs * 0.99
 	}
 	// snow and ice: broad sheen plus a tight glint
-	if n.Y > 0.45 {
+	if n.Y > 0.45 && sunVis > 0 {
 		h := SunDir.Sub(viewDir).Norm()
 		s := h.Dot(n)
 		if s > 0 {
-			ss := float32(math.Pow(float64(s), 14))*0.028 + float32(math.Pow(float64(s), 110))*0.18
+			// s^14 and s^112 by repeated squaring: same shape as the old Pow
+			// pair, a handful of multiplies instead of two libm calls per vertex
+			s2 := s * s
+			s4 := s2 * s2
+			s8 := s4 * s4
+			broad := s8 * s4 * s2
+			tight := broad * broad
+			tight *= tight
+			tight *= tight
+			ss := (broad*0.028 + tight*0.26) * sunVis
 			r += ss * SunCol[0]
 			g += ss * SunCol[1]
 			b += ss * SunCol[2]
@@ -547,6 +578,7 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 	var r0, g0, b0, r1, g1, b1, r2, g2, b2 float32
 	var ny0, ny1, ny2 float32
 	var u0, u1, u2, v0, v1, v2 float32
+	glint := float32(0)
 	if grad {
 		r0, g0, b0 = toRGB(c0)
 		r1, g1, b1 = toRGB(c1)
@@ -592,11 +624,13 @@ func (f *Frame) rasterTri(a, b, c svert, col, c0, c1, c2 uint32, grad bool, det 
 									wx := (w0*u0 + w1*u1 + w2*u2) * inv * rz
 									wz := (w0*v0 + w1*v1 + w2*v2) * inv * rz
 									ny := (w0*ny0 + w1*ny1 + w2*ny2) * inv
-									tex = snowTex(wx, wz, rz*0.00177/maxf(ny, 0.22), det)
+									fp := rz * 0.00177 / maxf(ny, 0.22)
+									tex = snowTex(wx, wz, fp, det)
+									glint = snowGlint(wx, wz, fp, ny, det)
 								}
-								cr += tex
-								cg += tex
-								cb += tex * 0.96
+								cr += tex + glint
+								cg += tex + glint*0.96
+								cb += tex*0.96 + glint*0.80
 							}
 							f.Pix[idx] = packRGB(cr, cg, cb)
 						} else {

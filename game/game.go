@@ -150,9 +150,9 @@ type Game struct {
 	RailMdl []*Soup
 
 	// where the front-end menu rows were last painted, for pointer hit tests
-	menuSet                    bool
-	menuX, menuY, menuGap      float32
-	menuValX                   float32
+	menuSet               bool
+	menuX, menuY, menuGap float32
+	menuValX              float32
 
 	F12, F14, F18, F26, F44, F72 *Font
 	Seed                         int64
@@ -163,6 +163,11 @@ type Game struct {
 	skyX   []float32
 	vnb    []tvert
 	NoHUD  bool
+
+	sg  shadowGrid
+	bl  []uint32
+	bl2 []uint32
+	blW int
 }
 
 func NewGame(seed int64) *Game { return NewGameProgress(seed, nil) }
@@ -211,9 +216,13 @@ func NewGameProgress(seed int64, report func(float32)) *Game {
 		for x := -sunRadius; x <= sunRadius; x++ {
 			d2 := float32(x*x + y*y)
 			d := float32(math.Sqrt(float64(d2)))
-			v := float32(math.Exp(float64(-d2/(2*26*26))))*0.34 + float32(math.Exp(float64(-d2/(2*72*72))))*0.10
-			if d2 < 81 {
-				v += 0.85 * (1 - d2/81)
+			// three lobes: the disc, the tight aureole and the wide forward
+			// scatter that thin high air throws around a low sun
+			v := float32(math.Exp(float64(-d2/(2*20*20))))*0.30 +
+				float32(math.Exp(float64(-d2/(2*46*46))))*0.12 +
+				float32(math.Exp(float64(-d2/(2*96*96))))*0.05
+			if d2 < 58 {
+				v += 0.95 * (1 - d2/58)
 			}
 			// window to exactly zero at the table edge so the box never shows
 			v *= 1 - smoothstep(d/float32(sunRadius))
@@ -395,6 +404,7 @@ func resLabel(level int) string {
 
 // SetResolution rebuilds the scene buffers at the chosen render scale.
 func (g *Game) SetResolution(level int) {
+	g.blW = 0
 	w, h := sceneSize(level)
 	if g.Scn != nil && g.Scn.W == w && g.Scn.H == h {
 		g.R.Detail = g.grainDist()

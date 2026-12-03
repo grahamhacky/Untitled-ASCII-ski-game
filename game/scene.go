@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-const sunRadius = 150
+const sunRadius = 200
 
 func (r *Raster) AddSoup(s *Soup, t Aff, flags uint8, tint float32) {
 	n := len(s.P)
@@ -43,7 +43,7 @@ func (g *Game) drawSky(cam Camera) {
 		sx, _ = cam.ProjectS(sv)
 	}
 	for i := 0; i < f.W && i < len(g.skyX); i++ {
-		dx := (float32(i) - sx) / 270
+		dx := (float32(i) - sx) / 340
 		g.skyX[i] = float32(math.Exp(float64(-dx * dx)))
 	}
 	for y := 0; y < f.H; y++ {
@@ -68,7 +68,7 @@ func (g *Game) drawSky(cam Camera) {
 		vf = vf * vf * vf
 		row := f.Pix[y*f.W : (y+1)*f.W]
 		if vf > 0.004 && len(g.skyX) >= f.W {
-			k := vf * 0.22
+			k := vf * 0.24
 			for i := range row {
 				row[i] = addGlow(c, g.skyX[i]*k)
 			}
@@ -205,7 +205,13 @@ func (g *Game) addTerrain(cam Camera) {
 			row[j] = w.H(x, z)
 		}
 	}
-	// per-vertex normals give the snow a continuous surface instead of facets
+	// one coarse copy of the heightfield serves every shadow and sky test below
+	g.buildShadowGrid(px, xs, zs, hs, nz)
+
+	// per-vertex normals give the snow a continuous surface instead of facets,
+	// and the sun and sky tests give it the shading a real slope has: ridges
+	// throwing long shadows across the fall line, hollows sitting colder than
+	// the wind-scoured crests.
 	for i := 0; i < ni; i++ {
 		i0, i1 := maxi(i-1, 0), mini(i+1, ni-1)
 		dx := maxf(xs[i1]-xs[i0], 0.05)
@@ -213,14 +219,34 @@ func (g *Game) addTerrain(cam Camera) {
 		for j := 0; j < nz; j++ {
 			j0, j1 := maxi(j-1, 0), mini(j+1, nz-1)
 			dz := maxf(zs[j1]-zs[j0], 0.05)
+			z := zs[j]
+			h := hs[i*nz+j]
 			gx := (hs[i1*nz+j] - hs[i0*nz+j]) / dx
 			gz := (hs[i*nz+j1] - hs[i*nz+j0]) / dz
 			n := V(-gx, 1, -gz).Norm()
-			h := hs[i*nz+j]
+			// wind relief: the mesh cannot resolve a drift smaller than a cell,
+			// so the shading carries it as a tilt of the surface normal. Faded
+			// out where a cell is several metres wide and it would just alias.
+			dcam := V(x-cam.Pos.X, h-cam.Pos.Y, z-cam.Pos.Z)
+			dist := dcam.Len()
+			if k := 1 - sstep(16, 52, dist); k > 0.01 {
+				rn := V(fbm2(x*0.115+3.1, z*0.115), 0, fbm2(x*0.115, z*0.115+9.4)).Mul(k * 0.30)
+				n = V(n.X+rn.X, n.Y, n.Z+rn.Z).Norm()
+			}
 			avg := 0.25 * (hs[i1*nz+j] + hs[i0*nz+j] + hs[i*nz+j1] + hs[i*nz+j0])
 			// hollows sit in their own shade, wind-packed ridges catch the sky
-			ao := clamp(1+(h-avg)*0.34, 0.78, 1.0)
-			tv[i*nz+j] = tvert{n: n, c: scaleCol(snowDetail(terrainColor(n, x, zs[j]), x, zs[j]), ao)}
+			ao := clamp(1+(h-avg)*0.34, 0.70, 1.0) * g.skyVis(x, h, z)
+			sv := g.sunVis(x, h, z)
+			// the shadow grid is fixed in world space, so a cell covers more pixels
+			// the further away it is. Ease the shadow out with distance before that
+			// coarseness reads as a smear across the snowfield.
+			if dist > 45 {
+				sv = 1 - (1-sv)*(1-0.78*sstep(45, 115, dist))
+			}
+			vdir := dcam.Mul(1 / maxf(dist, 1e-4))
+			alb := snowDetail(terrainColor(n, x, z), x, z)
+			cr, cg, cb := litRGBVis(alb, n, vdir, ao, sv)
+			tv[i*nz+j] = tvert{n: n, c: fromRGB(cr, cg, cb)}
 		}
 	}
 	for i := 0; i+1 < ni; i++ {
@@ -246,8 +272,8 @@ func (g *Game) addTerrain(cam Camera) {
 			c := tv[(i+1)*nz+j+1]
 			d := tv[i*nz+j+1]
 			g.R.Tris = append(g.R.Tris,
-				Tri{P: [3]V3{p00, p10, p11}, C: a.c, CV: [3]uint32{a.c, b.c, c.c}, VN: [3]V3{a.n, b.n, c.n}, HasV: true, A: 255, N: n1, HasN: true},
-				Tri{P: [3]V3{p00, p11, p01}, C: a.c, CV: [3]uint32{a.c, c.c, d.c}, VN: [3]V3{a.n, c.n, d.n}, HasV: true, A: 255, N: n2, HasN: true},
+				Tri{P: [3]V3{p00, p10, p11}, C: a.c, CV: [3]uint32{a.c, b.c, c.c}, VN: [3]V3{a.n, b.n, c.n}, HasV: true, A: 255, N: n1, HasN: true, Flags: flagUnlit},
+				Tri{P: [3]V3{p00, p11, p01}, C: a.c, CV: [3]uint32{a.c, c.c, d.c}, VN: [3]V3{a.n, c.n, d.n}, HasV: true, A: 255, N: n2, HasN: true, Flags: flagUnlit},
 			)
 		}
 	}
@@ -292,9 +318,6 @@ func (g *Game) addProps(cam Camera) {
 			}
 			tint := float32(0.92) + 0.16*hashF(int32(p.X), int32(p.Z))
 			g.R.AddSoup(soup, t, 0, tint)
-			if kind == 0 && dist < 52 {
-				g.shadowBlob(p.X, p.Z, 1.05*p.Scale, 2.3*p.Scale, 54)
-			}
 		}
 	}
 
@@ -385,9 +408,9 @@ func (g *Game) shadowBlob(cx, cz, across, along float32, dark uint8) {
 	bz := cz + sh.Z*along*0.55
 	ac := V(-sh.Z, 0, sh.X)
 	core := V(bx, g.W.H(bx, bz)+0.045, bz)
-	for ring := 0; ring < 2; ring++ {
-		f := 1 + float32(ring)*0.5
-		a := dark - uint8(ring)*uint8(dark/2)
+	for ring := 0; ring < 3; ring++ {
+		f := 1 + float32(ring)*0.55
+		a := uint8(float32(dark) * (1 - float32(ring)*0.42))
 		seg := 10
 		var prev V3
 		havePrev := false
@@ -473,6 +496,7 @@ func (g *Game) Draw() {
 	g.addSkier()
 	g.addParticles(cam)
 	g.R.Render(g.Scn, cam)
+	g.bloom(g.Scn)
 	g.post()
 	Blit(g.UI, g.Scn)
 	if !g.NoHUD {
@@ -499,14 +523,9 @@ func (g *Game) blitPixels() {
 		wg.Add(1)
 		go func(y0, y1 int) {
 			defer wg.Done()
-			o := y0 * g.UI.W * 4
-			for i := y0 * g.UI.W; i < y1*g.UI.W; i++ {
-				c := src[i]
-				p[o] = byte(c >> 16)
-				p[o+1] = byte(c >> 8)
-				p[o+2] = byte(c)
-				p[o+3] = 255
-				o += 4
+			for y := y0; y < y1; y++ {
+				o := y * g.UI.W * 4
+				expandRGB(p[o:o+g.UI.W*4], g.UI.W, src[y*g.UI.W:(y+1)*g.UI.W])
 			}
 		}(y0, y1)
 	}
