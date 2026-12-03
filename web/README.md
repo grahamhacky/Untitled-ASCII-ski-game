@@ -14,12 +14,13 @@ It is a single self-contained file and runs straight from disk.
 
 | Course | Style | Medals (bronze / silver / gold) |
 | --- | --- | --- |
-| Sunrise Park | Boxes, rails and medium kickers | 25k / 60k / 110k |
-| Pro Line | Bigger jump line and harder rails | 30k / 75k / 140k |
+| Sunrise Park | Boxes, rails and kickers up to 2.4 m | 25k / 60k / 110k |
+| Pro Line | Square-cut tables up to 3.4 m, three-kicker tiers, kinked rails | 30k / 75k / 140k |
 | Pillow Basin | Backcountry: pillows, cliffs and trees | 20k / 50k / 95k |
 | Jib Garden | Four lanes of rails, tubes, handrails, kinks and spines at dusk | 20k / 50k / 90k |
-| Glacier Slopestyle | Contest line: rail section, gap jumps, step-down, spine, big table | 30k / 70k / 130k |
-| Big Air | Steep in-run, XL kickers and two mega kickers | 30k / 70k / 130k |
+| Glacier Slopestyle | Contest line: rail section, gap jumps, step-down, spine, a three-kicker tier, big table | 30k / 70k / 130k |
+| Big Air | Steep in-run, XL kickers and two 4.3 m mega kickers | 30k / 70k / 130k |
+| Summit Terraces | Six tiers of three square-cut kickers side by side (small to mega), on a 15 to 16 degree glacier in-run | 35k / 85k / 160k |
 
 The course select shows a map of every feature, the course length, vertical
 drop and counts, your best score and the medal targets. Browsing is instant;

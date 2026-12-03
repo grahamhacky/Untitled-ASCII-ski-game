@@ -225,7 +225,7 @@ export function buildPark(course, scene, quality) {
     }
   }
   for (const f of course.feats) {
-    if (f.type !== 'jump' || course.def.style === 'bc') continue;
+    if (f.type !== 'jump' || course.def.style === 'bc' || f.tableW) continue;
     for (const side of [-1, 1]) {
       const s = f.s + f.prof.lipU - 0.5;
       const v = f.v + side * (f.w / 2 + 1.6 + f.h);
@@ -244,6 +244,8 @@ export function buildPark(course, scene, quality) {
     im.castShadow = true;
     group.add(im);
   }
+
+  buildContestDressing(course, group, R);
 
   // start and finish arches
   const arch = (s, text, sub, bg) => {
@@ -427,4 +429,115 @@ function buildLift(course, group, R) {
   };
   update(0);
   return { update };
+}
+
+// --- contest dressing for square-cut tables ----------------------------------
+
+function signTexture(bg, fg, w, h, text, size) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = fg;
+  g.font = `italic 800 ${size}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2 + size * 0.05);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// Blue paint on the lip corners, pennant flags on the corners, A-frame signs
+// along the deck edges and a branded cube beside each tier: the things that
+// make a contest line read from the top.
+function buildContestDressing(course, group, R) {
+  const tables = course.feats.filter((f) => f.type === 'jump' && f.tableW);
+  if (!tables.length) return;
+  const at = (s, v, lift = 0) => {
+    const x = course.centerX(s) + v;
+    return new THREE.Vector3(x, course.H(x, -s) + lift, -s);
+  };
+  const yaw = (s) => -Math.atan(course.centerDX(s));
+  // a neighbouring table in the same tier covers this edge
+  const covered = (f, v) => tables.some((g) => g !== f && Math.abs(g.s - f.s) < 6 && Math.abs(v - g.v) < g.tableW * 0.5 + 0.5);
+
+  const paint = [];
+  const flags = [];
+  const signs = [];
+  const cubes = [];
+  const seenTier = new Set();
+  for (const f of tables) {
+    const lipS = f.s + f.prof.lipU;
+    const kn = f.prof.lipU + 1.2 + f.deck;
+    for (const side of [-1, 1]) {
+      // painted corner squares on the lip and its pennants
+      paint.push({ s: lipS - 0.35, v: f.v + side * (f.w * 0.5 - 0.35) });
+      flags.push({ s: lipS - 0.2, v: f.v + side * (f.w * 0.5 + 0.15), side });
+      // A-frame signs on the deck edge near the knuckle, outer edges only
+      const ev = f.v + side * (f.tableW * 0.5 - 1.1);
+      if (!covered(f, f.v + side * (f.tableW * 0.5 + 0.8))) signs.push({ s: f.s + kn - 2.5, v: ev });
+    }
+    // one cube per tier, on the snow outside the terrace
+    const key = Math.round(f.s / 20);
+    if (!seenTier.has(key)) {
+      seenTier.add(key);
+      const row = tables.filter((g) => Math.abs(g.s - f.s) < 6);
+      const outer = Math.max(...row.map((g) => g.v + g.tableW * 0.5));
+      cubes.push({ s: f.s + f.prof.lipU - 6, v: outer + 3.5 + R() * 2, r: (R() - 0.5) * 0.5 });
+    }
+  }
+
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const one = new THREE.Vector3(1, 1, 1);
+  const inst = (geo, mat, list, place, shadow = true) => {
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach((it, i) => {
+      const [p, ry, rz] = place(it);
+      e.set(0, ry, rz || 0);
+      q.setFromEuler(e);
+      m4.compose(p, q, one);
+      im.setMatrixAt(i, m4);
+    });
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    group.add(im);
+  };
+
+  // paint: thin slabs that follow the lip surface
+  const paintMat = new THREE.MeshStandardMaterial({ color: 0x1f5fe0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  inst(new THREE.BoxGeometry(0.7, 0.04, 0.7), paintMat, paint, (it) => [at(it.s, it.v, 0.0), yaw(it.s)], false);
+
+  // flags: a thin pole and a blue pennant swung off it
+  const poleGeo = new THREE.CylinderGeometry(0.018, 0.022, 1.3, 6);
+  poleGeo.translate(0, 0.65, 0);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.4, metalness: 0.6 });
+  inst(poleGeo, poleMat, flags, (it) => [at(it.s, it.v, -0.1), yaw(it.s)]);
+  const pen = new THREE.BufferGeometry();
+  pen.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.3, 0, 0, 0.98, 0, 0.42, 1.16, 0], 3));
+  pen.computeVertexNormals();
+  const penMat = new THREE.MeshStandardMaterial({ color: 0x2b63d9, roughness: 0.8, side: THREE.DoubleSide });
+  inst(pen, penMat, flags, (it) => [at(it.s, it.v, -0.1), yaw(it.s) + (it.side > 0 ? Math.PI * 0.5 : Math.PI * 0.5) + (R() - 0.5) * 0.5]);
+
+  // A-frame signs: a triangular prism with the course mark on both faces
+  const signTex = signTexture('#1f5fe0', '#ffffff', 512, 160, 'SENJE', 118);
+  signTex.wrapS = THREE.RepeatWrapping;
+  signTex.repeat.set(3, 1);
+  const signGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.25, 3, 1);
+  signGeo.rotateZ(Math.PI / 2);
+  signGeo.rotateX(Math.PI);
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.65 });
+  inst(signGeo, signMat, signs, (it) => [at(it.s, it.v, 0.18), yaw(it.s)]);
+
+  // cubes: a big branded box sitting beside each tier
+  const cubeTex = signTexture('#1f5fe0', '#ffffff', 256, 256, 'SENJE', 74);
+  const cubeGeo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+  cubeGeo.translate(0, 0.78, 0);
+  const cubeMat = new THREE.MeshStandardMaterial({ map: cubeTex, roughness: 0.7 });
+  inst(cubeGeo, cubeMat, cubes, (it) => [at(it.s, it.v), yaw(it.s) + it.r]);
 }

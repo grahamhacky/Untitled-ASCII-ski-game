@@ -111,8 +111,8 @@ export const COURSES = [
     sub: 'Steep in-run, mega kickers and an XXL finale. Go huge.',
     difficulty: 3,
     seed: 3141,
-    length: 1150,
-    slopes: [[0, 13], [250, 14], [600, 13.5], [900, 14.5], [1150, 11]],
+    length: 1320,
+    slopes: [[0, 13], [250, 14], [600, 13.5], [900, 14.5], [1150, 14], [1320, 11]],
     sun: { elev: 24, azim: 48 },
     time: 'Afternoon',
     turbidity: 2.6,
@@ -122,6 +122,25 @@ export const COURSES = [
     halfWidth: 46,
     trees: 0.7,
     style: 'bigair',
+  },
+  {
+    id: 'terrace',
+    medals: [35000, 85000, 160000],
+    name: 'Summit Terraces',
+    sub: 'A contest jump line cut into the glacier: three kickers on every tier. Pick your size.',
+    difficulty: 3,
+    seed: 6060,
+    length: 1300,
+    slopes: [[0, 13], [150, 15.5], [600, 16], [1050, 15.5], [1300, 11]],
+    sun: { elev: 30, azim: 142 },
+    time: 'Late morning, 3,000 m',
+    turbidity: 1.8,
+    rayleigh: 0.7,
+    fog: 0.00035,
+    snowfall: 0,
+    halfWidth: 46,
+    trees: 0.2,
+    style: 'terrace',
   },
 ];
 
@@ -392,8 +411,18 @@ export class Course {
         // width grows from the kicker to the landing
         const kw = f.w * 0.5;
         const lw = f.landW * 0.5;
-        const hw = u < pr.lipU ? kw : lerp(kw, lw, sstep(pr.lipU, pr.lipU + 10, u));
-        const side = 0.9 + Math.abs(p) * (p > 0 ? 0.95 : 1.5);
+        let hw, side;
+        if (f.tableW) {
+          // a square-cut table: the kicker is cut into the front of a block
+          // of snow as wide as the landing, and the walls are near vertical
+          hw = u < pr.lipU - 0.1 ? kw : lerp(kw, lw, sstep(pr.lipU - 0.1, pr.lipU + 0.7, u));
+          // built-up snow has walls; a landing dug below the slope is graded
+          // out into a wide bowl so it never reads as a trench
+          side = p > 0 ? 0.55 + p * 0.38 : 2 + -p * 3.5;
+        } else {
+          hw = u < pr.lipU ? kw : lerp(kw, lw, sstep(pr.lipU, pr.lipU + 10, u));
+          side = 0.9 + Math.abs(p) * (p > 0 ? 0.95 : 1.5);
+        }
         const a = Math.abs(dv);
         if (a <= hw) return p;
         if (a >= hw + side) return 0;
@@ -448,7 +477,8 @@ export class Course {
       s,
       v,
       w: o.w,
-      landW: o.kind === 'gap' ? o.w * 1.3 : o.w * 1.6,
+      landW: o.tableW || (o.kind === 'gap' ? o.w * 1.3 : o.w * 1.6),
+      tableW: o.kind === 'gap' ? 0 : o.tableW || 0,
       prof,
       u0: 0,
       u1: prof.len,
@@ -559,14 +589,15 @@ export class Course {
     else if (st === 'jib') this.layoutJib(R);
     else if (st === 'slope') this.layoutSlope(R);
     else if (st === 'bigair') this.layoutBigAir(R);
+    else if (st === 'terrace') this.layoutTerrace(R);
     else this.layoutBackcountry(R);
   }
 
   layoutPark(R) {
     const J = (size) => {
-      if (size === 'S') return { size, h: 1.0, lip: 19, deck: 4, land: 30, landLen: 11, w: 5.5, label: 'Small kicker' };
-      if (size === 'M') return { size, h: 1.45, lip: 22, deck: 6, land: 31, landLen: 14, w: 6.5, label: 'Medium kicker' };
-      return { size, h: 1.9, lip: 24, deck: 8, land: 32, landLen: 17, w: 7.5, label: 'Large kicker' };
+      if (size === 'S') return { size, h: 1.25, lip: 20, deck: 5, land: 30, landLen: 13, w: 6, label: 'Small kicker' };
+      if (size === 'M') return { size, h: 1.8, lip: 23, deck: 7, land: 32, landLen: 16, w: 7, label: 'Medium kicker' };
+      return { size, h: 2.4, lip: 25, deck: 10, land: 33, landLen: 20, w: 8, tableW: 13, label: 'Large kicker' };
     };
     // opening: rollers down the middle, a box either side
     this.addRollers(90, 0, 12, 0.9, 10, 3);
@@ -607,9 +638,9 @@ export class Course {
 
   layoutPro(R) {
     const J = (size) => {
-      if (size === 'M') return { size, h: 1.6, lip: 23, deck: 7, land: 32, landLen: 15, w: 7, label: 'Medium kicker' };
-      if (size === 'L') return { size, h: 2.2, lip: 25, deck: 10, land: 33, landLen: 18, w: 8, label: 'Large kicker' };
-      return { size, h: 2.8, lip: 27, deck: 13, land: 34, landLen: 22, deckRise: 0.6, w: 9.5, label: 'XL kicker' };
+      if (size === 'M') return { size, h: 2.0, lip: 24, deck: 8, land: 32, landLen: 17, w: 7, tableW: 12, label: 'Medium kicker' };
+      if (size === 'L') return { size, h: 2.7, lip: 26, deck: 11, land: 33, landLen: 21, w: 8, tableW: 13, label: 'Large kicker' };
+      return { size, h: 3.4, lip: 28, deck: 15, land: 34, landLen: 26, deckRise: 0.6, w: 9, tableW: 15, label: 'XL kicker' };
     };
     let s = 120;
     this.addJib(70, -12, 'rail', 'kink', 13);
@@ -619,8 +650,9 @@ export class Course {
       [['jib', 'rail', 'kink', 14, -16], ['jib', 'rail', 'down', 14, 0], ['jib', 'box', 'flatdown', 13, 16]],
       [['jump', 'L', -11], ['jump', 'XL', 12]],
       [['jump', 'XL', 0]],
+      [['jump', 'M', -14], ['jump', 'XL', 0], ['jump', 'L', 14]],
       [['jib', 'rail', 'rainbow', 13, -15], ['jib', 'rail', 'kink', 15, 0], ['jib', 'rail', 'flatdown', 14, 15]],
-      [['jump', 'L', -12], ['jump', 'XL', 11]],
+      [['jump', 'L', -14], ['jump', 'XL', 0], ['jump', 'L', 15]],
       [['jump', 'XL', 0]],
       [['jib', 'box', 'kink', 14, -14], ['jib', 'rail', 'down', 15, 14]],
       [['jump', 'XL', -10], ['jump', 'XL', 12]],
@@ -694,18 +726,24 @@ export class Course {
     s += 45;
     const line = [
       // gap jump: the table is dug out, clear it or fall in
-      { h: 1.8, lip: 24, deck: 9, gapDepth: 1.6, land: 32, landLen: 17, w: 8, size: 'L', label: 'Gap jump' },
+      { h: 2.3, lip: 25, deck: 10, gapDepth: 1.9, land: 33, landLen: 20, w: 8, tableW: 13, size: 'L', label: 'Gap jump' },
       // step-down: the landing sits well below the lip
-      { h: 2.0, lip: 23, deck: 8, deckRise: -1.3, land: 32, landLen: 16, w: 8, size: 'L', label: 'Step-down' },
-      { h: 1.2, lip: 19, deck: 0, lipDrop: 0.05, land: 30, landLen: 10, w: 9, size: 'M', label: 'Spine' },
-      { h: 2.5, lip: 26, deck: 12, land: 33, landLen: 20, w: 9, size: 'XL', label: 'Big table' },
-      { h: 2.3, lip: 25, deck: 11, gapDepth: 2.0, land: 33, landLen: 19, w: 9, size: 'XL', label: 'Gap jump' },
+      { h: 2.5, lip: 24, deck: 9, deckRise: -1.5, land: 33, landLen: 19, w: 8, tableW: 13, size: 'L', label: 'Step-down' },
+      { h: 1.4, lip: 20, deck: 0, lipDrop: 0.05, land: 30, landLen: 11, w: 9, size: 'M', label: 'Spine' },
+      // a tier of three: medium either side of a big one
+      'tier',
+      { h: 3.2, lip: 28, deck: 15, land: 34, landLen: 25, w: 9, tableW: 15, size: 'XL', label: 'Big table' },
+      { h: 2.9, lip: 26, deck: 13, gapDepth: 2.4, land: 34, landLen: 23, w: 9, tableW: 15, size: 'XL', label: 'Gap jump' },
     ];
     for (const o of line) {
       if (s > this.finishS - 150) break;
+      if (o === 'tier') {
+        s += this.addTier(s, [['M', -14], ['XL', 0], ['M', 14]], R) + 30;
+        continue;
+      }
       const j = this.addJump(s, (R() - 0.5) * 6, o);
       // a side hit next to the big ones
-      if (o.size === 'XL') this.addJib(s + 8, 22, 'box', 'down', 12);
+      if (o.size === 'XL') this.addJib(s + 8, 25, 'box', 'down', 12);
       s += j.prof.len + 36 + R() * 10;
     }
     this.addJump(this.finishS - 70, 0, { kind: 'gap', h: 2.6, lip: 25, w: 12, back: 3, size: 'XL', label: 'Step-down' });
@@ -714,9 +752,9 @@ export class Course {
   // three lines of growing kickers and a mega jump to finish
   layoutBigAir(R) {
     const sizes = {
-      L: { h: 2.3, lip: 25, deck: 10, land: 33, landLen: 19, w: 8.5, size: 'L', label: 'Large kicker' },
-      XL: { h: 2.9, lip: 27, deck: 13, land: 34, landLen: 23, deckRise: 0.4, w: 10, size: 'XL', label: 'XL kicker' },
-      MEGA: { h: 3.5, lip: 29, deck: 16, land: 35, landLen: 28, deckRise: 0.7, w: 12, size: 'XXL', label: 'Mega kicker' },
+      L: { h: 2.8, lip: 26, deck: 12, land: 33, landLen: 22, w: 8.5, tableW: 14, size: 'L', label: 'Large kicker' },
+      XL: { h: 3.5, lip: 28, deck: 15, land: 34, landLen: 27, deckRise: 0.5, w: 10, tableW: 16, size: 'XL', label: 'XL kicker' },
+      MEGA: { h: 4.3, lip: 30, deck: 19, land: 36, landLen: 33, deckRise: 0.8, w: 12, tableW: 20, size: 'XXL', label: 'Mega kicker' },
     };
     this.addRollers(60, 0, 18, 1.2, 12, 3);
     let s = 130;
@@ -724,12 +762,59 @@ export class Course {
     for (const row of rows) {
       let rowLen = 0;
       row.forEach((k, i) => {
-        const v = row.length === 1 ? (R() - 0.5) * 4 : (i === 0 ? -13 : 13) + (R() - 0.5) * 2;
+        const v = row.length === 1 ? (R() - 0.5) * 4 : (i === 0 ? -15 : 15);
         const j = this.addJump(s, v, sizes[k]);
         rowLen = Math.max(rowLen, j.prof.len);
       });
       s += rowLen + 50 + R() * 15;
       if (s > this.finishS - 120) break;
+    }
+  }
+
+  // kicker sizes for square-cut contest tiers
+  static TIER = {
+    S: { h: 1.6, lip: 20, deck: 7, land: 32, landLen: 26, w: 6, size: 'S', label: 'Small kicker' },
+    M: { h: 2.2, lip: 23, deck: 10, land: 33, landLen: 28, w: 7, size: 'M', label: 'Medium kicker' },
+    L: { h: 2.8, lip: 26, deck: 13, land: 34, landLen: 29, w: 8, size: 'L', label: 'Large kicker' },
+    XL: { h: 3.4, lip: 28, deck: 15, land: 34, landLen: 27, deckRise: 0.4, w: 9, size: 'XL', label: 'XL kicker' },
+    XXL: { h: 4.0, lip: 30, deck: 18, land: 35, landLen: 31, deckRise: 0.7, w: 10, size: 'XXL', label: 'Mega kicker' },
+  };
+
+  // one tier of a jump line: kickers side by side whose tables meet, so the
+  // tier reads as one terrace of snow with a step between the lanes.
+  // Returns the length of the tier along the course.
+  addTier(s, lanes, R, gap = 14) {
+    let len = 0;
+    for (let i = 0; i < lanes.length; i++) {
+      const [k, v] = lanes[i];
+      // each table reaches halfway to its neighbours
+      const l = i > 0 ? Math.abs(v - lanes[i - 1][1]) : Math.abs(lanes[i + 1]?.[1] - v) || gap;
+      const r = i < lanes.length - 1 ? Math.abs(lanes[i + 1][1] - v) : l;
+      const tableW = Math.min(l, r);
+      const o = { ...Course.TIER[k], tableW, tier: true };
+      const j = this.addJump(s + (R() - 0.5) * 1.5, v, o);
+      len = Math.max(len, j.prof.len);
+    }
+    return len;
+  }
+
+  // a contest jump line: tier after tier of three kickers, growing as it goes
+  layoutTerrace(R) {
+    this.addRollers(55, 0, 20, 1.1, 11, 3);
+    this.addJib(70, -24, 'box', 'flat', 11);
+    this.addJib(70, 24, 'rail', 'down', 12);
+    const tiers = [
+      [['S', -14], ['M', 0], ['S', 14]],
+      [['M', -14], ['L', 0], ['M', 14]],
+      [['L', -15], ['XL', 0], ['M', 15]],
+      [['M', -15], ['XL', 0], ['L', 15]],
+      [['L', -16], ['XXL', 0], ['L', 16]],
+      [['XL', -16], ['XXL', 0], ['XL', 16]],
+    ];
+    let s = 135;
+    for (const t of tiers) {
+      if (s > this.finishS - 200) break;
+      s += this.addTier(s, t, R) + 42 + R() * 8;
     }
   }
 
