@@ -8,32 +8,96 @@
 
 import { Noise2, mulberry32, clamp, lerp, sstep, smooth, DEG } from './util.js';
 
+// difficulty follows trail signs: 1 green circle, 2 blue square,
+// 3 black diamond, 4 double black diamond
+export const RATINGS = ['', 'Beginner', 'Intermediate', 'Advanced', 'Expert'];
+
 export const COURSES = [
   {
     id: 'park',
-    medals: [25000, 60000, 110000],
+    medals: [20000, 50000, 95000],
     name: 'Sunrise Park',
-    sub: 'Boxes, rails and medium kickers. Learn the lines.',
+    sub: 'Butter mounds, wide boxes, tubes and small kickers. Where everyone starts.',
     difficulty: 1,
     seed: 1207,
     length: 1350,
-    slopes: [[0, 9], [300, 9.5], [700, 9], [1000, 10], [1350, 8.5]],
+    slopes: [[0, 8], [300, 8.5], [700, 8.5], [1000, 9.5], [1350, 8]],
     sun: { elev: 15, azim: -58 },
     time: 'Early morning',
     turbidity: 3.2,
     rayleigh: 1.4,
     fog: 0.00055,
     snowfall: 0,
-    halfWidth: 36,
+    halfWidth: 38,
     trees: 1.0,
     style: 'park',
+  },
+  {
+    id: 'jib',
+    medals: [20000, 50000, 90000],
+    name: 'Jib Garden',
+    sub: 'Under the lights: rails, tubes, ledges and up-boxes in every shape, a spine and a step-up.',
+    difficulty: 2,
+    seed: 5150,
+    length: 1250,
+    slopes: [[0, 8.5], [300, 9], [700, 8.5], [1000, 9.5], [1250, 8]],
+    sun: { elev: 32, azim: -96 },
+    time: 'Night session, floodlit',
+    turbidity: 2,
+    rayleigh: 1,
+    fog: 0.0005,
+    snowfall: 0,
+    night: 1,
+    clouds: 0.18,
+    exposure: 0.42,
+    halfWidth: 46,
+    trees: 1.1,
+    style: 'jib',
+  },
+  {
+    id: 'terrace',
+    medals: [30000, 75000, 140000],
+    name: 'Summit Terraces',
+    sub: 'Terraces cut into the glacier. Every tier offers a small, medium and big line: pick your size.',
+    difficulty: 2,
+    seed: 6060,
+    length: 1300,
+    slopes: [[0, 12], [150, 14], [600, 14.5], [1050, 14], [1300, 11]],
+    sun: { elev: 30, azim: 142 },
+    time: 'Late morning, 3,000 m',
+    turbidity: 1.8,
+    rayleigh: 0.7,
+    fog: 0.00035,
+    snowfall: 0,
+    halfWidth: 46,
+    trees: 0.2,
+    style: 'terrace',
+  },
+  {
+    id: 'slope',
+    medals: [30000, 70000, 130000],
+    name: 'Glacier Slopestyle',
+    sub: 'A contest line: rail garden, gap jump, step-down, spine, a tier and a big table.',
+    difficulty: 3,
+    seed: 7722,
+    length: 1500,
+    slopes: [[0, 10], [380, 10], [600, 12], [1100, 12.5], [1500, 10]],
+    sun: { elev: 52, azim: -20 },
+    time: 'High noon, 3,200 m',
+    turbidity: 1.6,
+    rayleigh: 0.55,
+    fog: 0.0003,
+    snowfall: 0,
+    halfWidth: 42,
+    trees: 0.35,
+    style: 'slope',
   },
   {
     id: 'pro',
     medals: [30000, 75000, 140000],
     name: 'Pro Line',
-    sub: 'Big tabletops, kinked rails and a final step-down.',
-    difficulty: 2,
+    sub: 'Handrails, a step-up, a gap, kinked rails and big tables to a step-down finish.',
+    difficulty: 3,
     seed: 4242,
     length: 1550,
     slopes: [[0, 10], [400, 11], [900, 10.5], [1250, 11.5], [1550, 9.5]],
@@ -51,8 +115,8 @@ export const COURSES = [
     id: 'bc',
     medals: [20000, 50000, 95000],
     name: 'Pillow Basin',
-    sub: 'Natural hits, cliff drops, log jibs and fresh snow.',
-    difficulty: 3,
+    sub: 'Off the map: pillow stacks, cliff bands, wind lips and fallen logs in fresh snow.',
+    difficulty: 4,
     seed: 9311,
     length: 1600,
     slopes: [[0, 12], [350, 15], [800, 13], [1200, 16], [1600, 12]],
@@ -67,49 +131,11 @@ export const COURSES = [
     style: 'bc',
   },
   {
-    id: 'jib',
-    medals: [20000, 50000, 90000],
-    name: 'Jib Garden',
-    sub: 'Four lanes of rails, tubes, handrails and spines in the last light.',
-    difficulty: 1,
-    seed: 5150,
-    length: 1250,
-    slopes: [[0, 8.5], [300, 9], [700, 8.5], [1000, 9.5], [1250, 8]],
-    sun: { elev: 4, azim: -96 },
-    time: 'Dusk',
-    turbidity: 4.5,
-    rayleigh: 3.2,
-    fog: 0.0007,
-    snowfall: 0,
-    halfWidth: 44,
-    trees: 1.1,
-    style: 'jib',
-  },
-  {
-    id: 'slope',
-    medals: [30000, 70000, 130000],
-    name: 'Glacier Slopestyle',
-    sub: 'A contest line: rail section, gap jump, step-down and a spine.',
-    difficulty: 2,
-    seed: 7722,
-    length: 1500,
-    slopes: [[0, 10], [380, 10], [600, 12], [1100, 12.5], [1500, 10]],
-    sun: { elev: 52, azim: -20 },
-    time: 'High noon, 3,200 m',
-    turbidity: 1.6,
-    rayleigh: 0.55,
-    fog: 0.0003,
-    snowfall: 0,
-    halfWidth: 42,
-    trees: 0.35,
-    style: 'slope',
-  },
-  {
     id: 'bigair',
     medals: [30000, 70000, 130000],
     name: 'Big Air',
-    sub: 'Steep in-run, mega kickers and an XXL finale. Go huge.',
-    difficulty: 3,
+    sub: 'Steep in-run, a gap, a step-down, an XL spine and two mega kickers. Go huge.',
+    difficulty: 4,
     seed: 3141,
     length: 1320,
     slopes: [[0, 13], [250, 14], [600, 13.5], [900, 14.5], [1150, 14], [1320, 11]],
@@ -122,25 +148,6 @@ export const COURSES = [
     halfWidth: 46,
     trees: 0.7,
     style: 'bigair',
-  },
-  {
-    id: 'terrace',
-    medals: [35000, 85000, 160000],
-    name: 'Summit Terraces',
-    sub: 'A contest jump line cut into the glacier: three kickers on every tier. Pick your size.',
-    difficulty: 3,
-    seed: 6060,
-    length: 1300,
-    slopes: [[0, 13], [150, 15.5], [600, 16], [1050, 15.5], [1300, 11]],
-    sun: { elev: 30, azim: 142 },
-    time: 'Late morning, 3,000 m',
-    turbidity: 1.8,
-    rayleigh: 0.7,
-    fog: 0.00035,
-    snowfall: 0,
-    halfWidth: 46,
-    trees: 0.2,
-    style: 'terrace',
   },
 ];
 
@@ -249,6 +256,26 @@ function buildJump(o, slope) {
   }
   return { arr, step, len, Lr, lipU: Lr };
 }
+
+// --- shared jump presets -----------------------------------------------------
+
+const JUMPS = {
+  XS: { h: 0.8, lip: 16, deck: 3, land: 26, landLen: 9, w: 5.5, size: 'S', label: 'Mini kicker' },
+  S: { h: 1.25, lip: 20, deck: 5, land: 30, landLen: 13, w: 6, size: 'S', label: 'Small kicker' },
+  M: { h: 1.8, lip: 23, deck: 7, land: 32, landLen: 16, w: 7, size: 'M', label: 'Medium kicker' },
+  L: { h: 2.5, lip: 25, deck: 10, land: 33, landLen: 20, w: 8, tableW: 13, size: 'L', label: 'Large kicker' },
+  XL: { h: 3.3, lip: 28, deck: 14, land: 34, landLen: 25, deckRise: 0.4, w: 9, tableW: 15, size: 'XL', label: 'XL kicker' },
+  MEGA: { h: 4.3, lip: 30, deck: 19, land: 36, landLen: 33, deckRise: 0.8, w: 12, tableW: 20, size: 'XXL', label: 'Mega kicker' },
+  SPINE_S: { h: 0.75, lip: 15, deck: 0, lipDrop: 0.05, land: 24, landLen: 6, w: 6, size: 'S', label: 'Mini spine' },
+  SPINE_M: { h: 1.4, lip: 20, deck: 0, lipDrop: 0.05, land: 30, landLen: 11, w: 9, size: 'M', label: 'Spine' },
+  SPINE_L: { h: 2.3, lip: 23, deck: 0, lipDrop: 0.05, land: 34, landLen: 24, w: 10, size: 'L', label: 'Big spine' },
+  STEPUP_S: { h: 1.0, lip: 22, deck: 5, deckRise: 0.7, land: 28, landLen: 10, w: 6.5, size: 'S', label: 'Step-up' },
+  STEPUP_L: { h: 2.0, lip: 27, deck: 7, deckRise: 1.3, land: 32, landLen: 16, w: 8, tableW: 12, size: 'L', label: 'Step-up' },
+  GAP_L: { h: 2.3, lip: 25, deck: 10, gapDepth: 1.9, land: 33, landLen: 20, w: 8, tableW: 13, size: 'L', label: 'Gap jump' },
+  GAP_XL: { h: 2.9, lip: 26, deck: 13, gapDepth: 2.4, land: 34, landLen: 23, w: 9, tableW: 15, size: 'XL', label: 'Gap jump' },
+  STEPDN_M: { h: 1.6, lip: 21, deck: 6, deckRise: -0.9, land: 30, landLen: 14, w: 7, size: 'M', label: 'Step-down' },
+  STEPDN_L: { h: 2.5, lip: 24, deck: 9, deckRise: -1.5, land: 33, landLen: 19, w: 8, tableW: 13, size: 'L', label: 'Step-down' },
+};
 
 // --- the course -------------------------------------------------------------
 
@@ -501,6 +528,12 @@ export class Course {
         const lat = a < hw ? 1 : a > hw + sd ? 0 : smooth(1 - (a - hw) / sd);
         return this.carvedP(f, u) * lat;
       }
+      case 'mound': {
+        // a pillow or a butter mound: a dome of snow
+        const d = Math.hypot(u, dv * f.squash) / f.r;
+        if (d >= 1) return 0;
+        return f.h * smooth(1 - d * d);
+      }
       case 'cliff': {
         // the snow builds up over a long approach and falls off a rock band
         const hw = f.w * 0.5;
@@ -558,6 +591,13 @@ export class Course {
 
   addRollers(s, v, w, amp, wave, count) {
     const f = { type: 'roller', s, v, w, amp, wave, count, u0: 0, u1: wave * count };
+    this.feats.push(f);
+    return f;
+  }
+
+  // squash < 1 stretches the mound across the slope
+  addMound(s, v, r, h, squash = 1) {
+    const f = { type: 'mound', s, v, r, h, squash, w: (2 * r) / squash, u0: -r, u1: r, clear: 4 };
     this.feats.push(f);
     return f;
   }
@@ -621,6 +661,21 @@ export class Course {
         add(len, startH + 0.9 - a * d + b * t - (len - a - b) * d);
         break;
       }
+      case 'up': { // rises against the slope, then runs flat
+        const a = len * 0.4;
+        add(0, startH);
+        add(a, startH + a * (t + Math.tan(3 * DEG)));
+        add(len, startH + a * (t + Math.tan(3 * DEG)));
+        break;
+      }
+      case 'downflat': {
+        const a = len * 0.45;
+        const d = Math.tan(6 * DEG);
+        add(0, startH + 0.75);
+        add(a, startH + 0.75 - a * d);
+        add(len, startH + 0.75 - a * d);
+        break;
+      }
       case 'flatdown': {
         const a = len * 0.45;
         const rise = a * t;
@@ -632,7 +687,7 @@ export class Course {
     }
     const rampLen = kind === 'log' ? 2.6 : 3.4;
     const rampH = kind === 'log' ? 0.32 : 0.5;
-    const w = kind === 'box' ? 1.5 : 1.2;
+    const w = kind === 'box' ? 1.5 : kind === 'wide' ? 2.1 : kind === 'tube' ? 1.5 : 1.2;
     const ramp = this.addRamp(s - rampLen, v, w, rampH, rampLen);
     this.feats_pendingJibs = this.feats_pendingJibs || [];
     this.feats_pendingJibs.push({ s, v, kind, shape, pts, len, ramp });
@@ -650,126 +705,139 @@ export class Course {
     else this.layoutBackcountry(R);
   }
 
-  layoutPark(R) {
-    const J = (size) => {
-      if (size === 'S') return { size, h: 1.25, lip: 20, deck: 5, land: 30, landLen: 13, w: 6, label: 'Small kicker' };
-      if (size === 'M') return { size, h: 1.8, lip: 23, deck: 7, land: 32, landLen: 16, w: 7, label: 'Medium kicker' };
-      return { size, h: 2.4, lip: 25, deck: 10, land: 33, landLen: 20, w: 8, tableW: 13, label: 'Large kicker' };
-    };
-    // opening: rollers down the middle, a box either side
-    this.addRollers(90, 0, 12, 0.9, 10, 3);
-    this.addJib(110, -15, 'box', 'flat', 9);
-    this.addJib(110, 15, 'rail', 'flat', 8);
-    let s = 190;
-    const rows = [
-      [['jump', 'S'], ['jump', 'M'], ['jib', 'box', 'rainbow', 10]],
-      [['jib', 'rail', 'flat', 10], ['jib', 'box', 'down', 10], ['jib', 'rail', 'kink', 12]],
-      [['jump', 'M'], ['jump', 'L'], ['jump', 'S']],
-      [['jib', 'box', 'flatdown', 11], ['rollers'], ['jib', 'rail', 'rainbow', 11]],
-      [['jump', 'S'], ['jump', 'M'], ['jump', 'M']],
-      [['jib', 'rail', 'down', 12], ['jib', 'box', 'kink', 12], ['jib', 'rail', 'flat', 12]],
-      [['jump', 'L'], ['jump', 'M'], ['jump', 'L']],
-      [['jib', 'box', 'rainbow', 11], ['jib', 'rail', 'flatdown', 12], ['jib', 'box', 'flat', 12]],
-      [['jump', 'M'], ['jump', 'L'], ['jump', 'M']],
-      [['jib', 'rail', 'kink', 13], ['rollers'], ['jib', 'box', 'down', 11]],
-      [['jump', 'L'], ['jump', 'L'], ['jump', 'L']],
-    ];
-    const lanes = [-15, 0, 15];
+  // Lay a line row by row. Each row is a list of items side by side:
+  //   ['k', preset, v]            kicker / spine / step-up / gap from JUMPS
+  //   ['j', kind, shape, len, v]  rail, box, tube, ledge or log
+  //   ['r', v, width, amp, wave, count]  rollers
+  //   ['m', v, radius, height, ds]       mound (butter pad or pillow)
+  //   ['t', [[size, v], ...]]     a tier of side-by-side kickers
+  // `gap` is the flat run between rows.
+  runLine(s, rows, R, gap = 34, stop = this.finishS - 70) {
     for (const row of rows) {
-      let rowLen = 40;
-      row.forEach((f, i) => {
-        const v = lanes[i] + (R() - 0.5) * 2;
-        if (f[0] === 'jump') {
-          const j = this.addJump(s, v, J(f[1]));
-          rowLen = Math.max(rowLen, j.prof.len);
-        } else if (f[0] === 'jib') {
-          this.addJib(s + 4, v, f[1], f[2], f[3]);
-        } else if (f[0] === 'rollers') {
-          this.addRollers(s - 4, v, 9, 1.0, 9, 3);
+      if (s > stop) break;
+      let len = 22;
+      for (const it of row) {
+        const jit = (R() - 0.5) * 1.5;
+        switch (it[0]) {
+          case 'k': {
+            const o = typeof it[1] === 'string' ? JUMPS[it[1]] : it[1];
+            // a table's cut wall must never stand in the fall line through
+            // the middle: either the feature is centred or it clears it
+            let v = it[2] + jit;
+            const hw = (o.tableW || o.w * 1.5) / 2;
+            if (Math.abs(v) > 0.6 && Math.abs(v) < hw + 2.5) v = Math.abs(v) < hw * 0.6 ? jit * 0.3 : Math.sign(v) * (hw + 2.5);
+            const j = this.addJump(s, v, o);
+            len = Math.max(len, j.prof.len);
+            break;
+          }
+          case 'j':
+            this.addJib(s + 4, it[4] + jit * 0.6, it[1], it[2], it[3]);
+            len = Math.max(len, it[3] + 8);
+            break;
+          case 'r':
+            this.addRollers(s, it[1], it[2], it[3], it[4], it[5]);
+            len = Math.max(len, it[4] * it[5]);
+            break;
+          case 'm':
+            this.addMound(s + (it[4] || 0) + it[2], it[1] + jit, it[2], it[3], it[5] ?? 1);
+            len = Math.max(len, (it[4] || 0) + it[2] * 2);
+            break;
+          case 't':
+            len = Math.max(len, this.addTier(s, it[1], R));
+            break;
         }
-      });
-      s += rowLen + 38 + R() * 14;
-      if (s > this.finishS - 60) break;
+      }
+      s += len + gap + R() * 8;
     }
+    return s;
+  }
+
+  // green circle: everything is small, wide and forgiving, and it grows
+  // slowly from butter mounds to a medium kicker
+  layoutPark(R) {
+    this.runLine(
+      55,
+      [
+        [['m', -16, 3.2, 0.55], ['m', 0, 3.6, 0.7, 6], ['m', 16, 3.2, 0.55, 12]],
+        [['j', 'wide', 'flat', 9, -13], ['r', 3, 10, 0.7, 9, 3], ['j', 'tube', 'flat', 8, 17]],
+        [['k', 'XS', 0], ['j', 'box', 'flat', 9, -18], ['m', 18, 3, 0.6]],
+        [['k', 'SPINE_S', -10], ['j', 'wide', 'flat', 11, 12]],
+        [['j', 'box', 'rainbow', 9, -15], ['k', 'S', 4], ['m', 20, 2.6, 0.5, 4]],
+        [['r', -12, 9, 0.85, 9, 4], ['j', 'tube', 'flat', 10, 14]],
+        [['k', 'XS', -16], ['k', 'S', 0], ['j', 'wide', 'downflat', 11, 17]],
+        [['j', 'box', 'flatdown', 10, -12], ['k', 'STEPUP_S', 12]],
+        [['j', 'rail', 'flat', 8, -15], ['j', 'wide', 'flat', 14, 0], ['j', 'tube', 'rainbow', 9, 16]],
+        [['m', -14, 3.4, 0.8], ['m', -4, 3, 0.65, 9], ['k', 'S', 13]],
+        [['r', 0, 14, 0.9, 10, 5]],
+        [['j', 'tube', 'down', 10, -14], ['k', 'SPINE_S', 3], ['j', 'box', 'down', 10, 17]],
+        [['k', 'S', -11], ['k', 'M', 11]],
+        [['j', 'wide', 'kink', 12, -16], ['j', 'rail', 'flat', 10, 0], ['m', 16, 3.2, 0.7]],
+        [['k', 'XS', -15], ['k', 'M', 3], ['j', 'box', 'flat', 11, 19]],
+      ],
+      R,
+      32
+    );
   }
 
   layoutPro(R) {
-    const J = (size) => {
-      if (size === 'M') return { size, h: 2.0, lip: 24, deck: 8, land: 32, landLen: 17, w: 7, tableW: 12, label: 'Medium kicker' };
-      if (size === 'L') return { size, h: 2.7, lip: 26, deck: 11, land: 33, landLen: 21, w: 8, tableW: 13, label: 'Large kicker' };
-      return { size, h: 3.4, lip: 28, deck: 15, land: 34, landLen: 26, deckRise: 0.6, w: 9, tableW: 15, label: 'XL kicker' };
-    };
-    let s = 120;
-    this.addJib(70, -12, 'rail', 'kink', 13);
-    this.addJib(70, 12, 'box', 'rainbow', 12);
-    const seq = [
-      [['jump', 'M', -12], ['jump', 'L', 10]],
-      [['jib', 'rail', 'kink', 14, -16], ['jib', 'rail', 'down', 14, 0], ['jib', 'box', 'flatdown', 13, 16]],
-      [['jump', 'L', -11], ['jump', 'XL', 12]],
-      [['jump', 'XL', 0]],
-      [['jump', 'M', -14], ['jump', 'XL', 0], ['jump', 'L', 14]],
-      [['jib', 'rail', 'rainbow', 13, -15], ['jib', 'rail', 'kink', 15, 0], ['jib', 'rail', 'flatdown', 14, 15]],
-      [['jump', 'L', -14], ['jump', 'XL', 0], ['jump', 'L', 15]],
-      [['jump', 'XL', 0]],
-      [['jib', 'box', 'kink', 14, -14], ['jib', 'rail', 'down', 15, 14]],
-      [['jump', 'XL', -10], ['jump', 'XL', 12]],
-    ];
-    for (const row of seq) {
-      let rowLen = 30;
-      for (const f of row) {
-        if (f[0] === 'jump') {
-          const j = this.addJump(s, f[2] + (R() - 0.5) * 2, J(f[1]));
-          rowLen = Math.max(rowLen, j.prof.len);
-        } else {
-          this.addJib(s + 4, f[4], f[1], f[2], f[3]);
-        }
-      }
-      s += rowLen + 42 + R() * 16;
-      if (s > this.finishS - 120) break;
-    }
+    this.addJib(60, -12, 'rail', 'kink', 13);
+    this.addJib(60, 12, 'box', 'rainbow', 12);
+    this.runLine(
+      110,
+      [
+        [['k', 'M', -12], ['k', 'L', 10]],
+        [['j', 'rail', 'handrail', 14, -17], ['j', 'tube', 'down', 13, 0], ['j', 'wide', 'dkink', 14, 17]],
+        [['k', 'STEPUP_L', 0]],
+        [['k', 'GAP_L', -6], ['j', 'box', 'down', 12, 22]],
+        [['r', 10, 12, 1.1, 11, 3], ['j', 'rail', 'flat', 18, -16]],
+        [['k', 'SPINE_M', 0], ['j', 'tube', 'rainbow', 12, 21]],
+        [['k', 'XL', 0]],
+        [['j', 'rail', 'dkink', 15, -14], ['j', 'box', 'flatdown', 13, 4], ['j', 'rail', 'up', 10, 20]],
+        [['k', 'STEPDN_L', 0]],
+        [['k', 'L', -14], ['k', 'XL', 13]],
+        [['j', 'wide', 'downflat', 13, -12], ['j', 'rail', 'kink', 15, 12]],
+      ],
+      R,
+      40,
+      this.finishS - 140
+    );
     // the closer: a step-down gap over the finish flats
     this.addJump(this.finishS - 70, 0, { kind: 'gap', h: 2.4, lip: 24, w: 10, back: 3, size: 'XL', label: 'Step-down' });
   }
 
-  // four lanes of jibs with small spines between the rows
+  // blue square, under the lights: lanes of jibs that never repeat a row,
+  // broken up by a spine, a step-up and a field of mounds
   layoutJib(R) {
-    const shapes = [
-      ['rail', 'flat', 9], ['box', 'flat', 10], ['rail', 'down', 11], ['box', 'rainbow', 10],
-      ['rail', 'kink', 13], ['box', 'flatdown', 12], ['rail', 'handrail', 12], ['rail', 'dkink', 14],
-      ['box', 'kink', 12], ['rail', 'rainbow', 11], ['box', 'down', 12], ['rail', 'flatdown', 13],
-    ];
-    const lanes = [-24, -8, 8, 24];
-    const spine = { h: 0.9, lip: 17, deck: 0, lipDrop: 0.05, land: 27, landLen: 7, w: 6, size: 'S', label: 'Spine' };
-    let s = 70;
-    let k = 0;
-    while (s < this.finishS - 80) {
-      if (k % 3 === 2) {
-        // a pair of spines to pop over between rail rows
-        this.addJump(s, -12 + (R() - 0.5) * 2, spine);
-        this.addJump(s, 12 + (R() - 0.5) * 2, spine);
-        this.addRollers(s + 2, 0, 8, 0.8, 8, 3);
-        s += 52;
-      } else {
-        let longest = 0;
-        lanes.forEach((v, i) => {
-          if (k % 2 && i % 3 === 0 && R() < 0.5) return; // leave some lanes open
-          const [kind, shape, len] = shapes[(k * 4 + i * 5) % shapes.length];
-          const L = len + (R() - 0.3) * 2;
-          this.addJib(s, v + (R() - 0.5) * 1.5, kind, shape, L);
-          longest = Math.max(longest, L);
-        });
-        s += longest + 30 + R() * 8;
-      }
-      k++;
-    }
+    this.runLine(
+      65,
+      [
+        [['j', 'rail', 'flat', 9, -24], ['j', 'tube', 'flat', 10, -8], ['j', 'wide', 'flat', 11, 8], ['j', 'box', 'rainbow', 10, 24]],
+        [['j', 'rail', 'down', 11, -15], ['j', 'box', 'kink', 12, 1], ['j', 'tube', 'rainbow', 11, 17]],
+        [['k', 'SPINE_S', -13], ['r', 3, 9, 0.8, 8, 3], ['k', 'SPINE_S', 19]],
+        [['j', 'rail', 'handrail', 12, -26], ['j', 'wide', 'downflat', 12, -9], ['j', 'rail', 'dkink', 14, 8], ['j', 'tube', 'down', 11, 25]],
+        [['j', 'box', 'flatdown', 12, -20], ['k', 'S', 0], ['j', 'rail', 'up', 10, 20]],
+        [['j', 'rail', 'kink', 13, -11], ['j', 'box', 'flat', 16, 11]],
+        [['m', -18, 2.6, 0.7], ['m', -6, 2.8, 0.8, 7], ['m', 6, 2.6, 0.7, 2], ['m', 18, 2.8, 0.8, 8]],
+        [['j', 'tube', 'flatdown', 12, -24], ['j', 'rail', 'rainbow', 11, -8], ['j', 'wide', 'kink', 12, 9], ['j', 'rail', 'down', 13, 26]],
+        [['j', 'box', 'down', 11, -20], ['k', 'STEPUP_S', 3]],
+        [['j', 'rail', 'dkink', 15, -13], ['j', 'tube', 'kink', 13, 13]],
+        [['j', 'wide', 'flat', 14, -20], ['j', 'rail', 'handrail', 13, 0], ['j', 'box', 'rainbow', 11, 20]],
+        [['k', 'SPINE_M', 0]],
+        [['j', 'rail', 'flatdown', 13, -16], ['j', 'tube', 'up', 10, 0], ['j', 'rail', 'flat', 18, 16]],
+        [['j', 'box', 'dkink', 14, -21], ['j', 'wide', 'rainbow', 12, 0], ['j', 'rail', 'kink', 14, 21]],
+      ],
+      R,
+      26,
+      this.finishS - 80
+    );
   }
 
   // a contest course: rail section up top, then the jump line
   layoutSlope(R) {
     const rails = [
       [['rail', 'handrail', 13, -18], ['box', 'flat', 12, 0], ['rail', 'dkink', 15, 18]],
-      [['rail', 'kink', 14, -14], ['box', 'rainbow', 12, 14]],
-      [['box', 'flatdown', 13, -18], ['rail', 'down', 14, 0], ['rail', 'rainbow', 12, 18]],
+      [['rail', 'kink', 14, -18], ['tube', 'down', 12, 0], ['box', 'rainbow', 12, 18]],
+      [['wide', 'flatdown', 13, -18], ['rail', 'down', 14, 0], ['rail', 'up', 11, 18]],
     ];
     let s = 70;
     for (const row of rails) {
@@ -806,26 +874,23 @@ export class Course {
     this.addJump(this.finishS - 70, 0, { kind: 'gap', h: 2.6, lip: 25, w: 12, back: 3, size: 'XL', label: 'Step-down' });
   }
 
-  // three lines of growing kickers and a mega jump to finish
+  // double black: every hit is a different kind of big
   layoutBigAir(R) {
-    const sizes = {
-      L: { h: 2.8, lip: 26, deck: 12, land: 33, landLen: 22, w: 8.5, tableW: 14, size: 'L', label: 'Large kicker' },
-      XL: { h: 3.5, lip: 28, deck: 15, land: 34, landLen: 27, deckRise: 0.5, w: 10, tableW: 16, size: 'XL', label: 'XL kicker' },
-      MEGA: { h: 4.3, lip: 30, deck: 19, land: 36, landLen: 33, deckRise: 0.8, w: 12, tableW: 20, size: 'XXL', label: 'Mega kicker' },
-    };
-    this.addRollers(60, 0, 18, 1.2, 12, 3);
-    let s = 130;
-    const rows = [['L', 'L'], ['XL'], ['L', 'XL'], ['MEGA'], ['XL', 'XL'], ['MEGA']];
-    for (const row of rows) {
-      let rowLen = 0;
-      row.forEach((k, i) => {
-        const v = row.length === 1 ? (R() - 0.5) * 4 : (i === 0 ? -15 : 15);
-        const j = this.addJump(s, v, sizes[k]);
-        rowLen = Math.max(rowLen, j.prof.len);
-      });
-      s += rowLen + 50 + R() * 15;
-      if (s > this.finishS - 120) break;
-    }
+    this.addRollers(55, 0, 18, 1.2, 12, 3);
+    this.runLine(
+      120,
+      [
+        [['k', 'L', -15], ['j', 'rail', 'handrail', 14, 16]],
+        [['k', 'GAP_XL', 0]],
+        [['k', 'SPINE_L', -12], ['j', 'tube', 'down', 14, 20]],
+        [['k', 'MEGA', 0]],
+        [['k', 'STEPDN_L', -14], ['k', 'XL', 14]],
+        [['k', 'MEGA', 0]],
+      ],
+      R,
+      48,
+      this.finishS - 120
+    );
   }
 
   // kicker sizes for square-cut contest tiers
@@ -855,50 +920,59 @@ export class Course {
     return len;
   }
 
-  // a contest jump line: tier after tier of three kickers, growing as it goes
+  // blue square: terraces that always offer three sizes, but no two tiers
+  // are alike: a jib terrace, spines, a step-up, a gap tier
   layoutTerrace(R) {
-    this.addRollers(55, 0, 20, 1.1, 11, 3);
-    this.addJib(70, -24, 'box', 'flat', 11);
-    this.addJib(70, 24, 'rail', 'down', 12);
-    const tiers = [
-      [['S', -14], ['M', 0], ['S', 14]],
-      [['M', -14], ['L', 0], ['M', 14]],
-      [['L', -15], ['XL', 0], ['M', 15]],
-      [['M', -15], ['XL', 0], ['L', 15]],
-      [['L', -16], ['XXL', 0], ['L', 16]],
-      [['XL', -16], ['XXL', 0], ['XL', 16]],
-    ];
-    let s = 135;
-    for (const t of tiers) {
-      if (s > this.finishS - 200) break;
-      s += this.addTier(s, t, R) + 42 + R() * 8;
-    }
+    this.addRollers(55, 0, 20, 1.0, 11, 3);
+    this.addJib(70, -24, 'wide', 'flat', 11);
+    this.addJib(70, 24, 'tube', 'down', 12);
+    this.runLine(
+      130,
+      [
+        [['t', [['S', -14], ['M', 0], ['S', 14]]]],
+        [['j', 'box', 'flat', 12, -18], ['j', 'rail', 'kink', 13, 0], ['j', 'wide', 'downflat', 12, 18]],
+        [['k', 'SPINE_S', -16], ['k', 'SPINE_M', 0], ['k', 'STEPUP_S', 16]],
+        [['t', [['M', -15], ['L', 0], ['S', 15]]]],
+        [['k', 'GAP_L', 0], ['j', 'tube', 'flat', 12, -24], ['j', 'rail', 'down', 12, 24]],
+        [['t', [['S', -16], ['M', 0], ['L', 16]]]],
+        [['k', 'STEPDN_M', -14], ['k', 'STEPDN_L', 12]],
+        [['t', [['M', -16], ['XL', 0], ['M', 16]]]],
+      ],
+      R,
+      40,
+      this.finishS - 170
+    );
   }
 
+  // double black, off the map: a hand-picked sequence of natural terrain
   layoutBackcountry(R) {
-    let s = 110;
-    let k = 0;
-    while (s < this.finishS - 80) {
-      const pick = k % 4;
-      const v = (R() - 0.5) * 30;
-      if (pick === 0) {
-        this.addJump(s, v, { kind: 'gap', h: 1.2 + R() * 0.8, lip: 20 + R() * 6, w: 9 + R() * 6, back: 2.6, size: 'M', label: 'Wind lip' });
-        s += 70 + R() * 40;
-      } else if (pick === 1) {
-        this.addCliff(s, v, 14 + R() * 10, 2.4 + R() * 2.2);
-        this.addJib(s + 46, -v * 0.6 + (R() - 0.5) * 8, 'log', R() < 0.5 ? 'flat' : 'down', 7 + R() * 4);
-        s += 95 + R() * 40;
-      } else if (pick === 2) {
-        this.addRollers(s, v * 0.5, 16, 1.6, 12, 4);
-        this.addJump(s + 58, -v * 0.5, { kind: 'gap', h: 1.6 + R() * 0.6, lip: 24, w: 8, back: 2.4, size: 'L', label: 'Natural kicker' });
-        s += 110 + R() * 30;
-      } else {
-        this.addJib(s, v, 'log', 'flat', 8 + R() * 5);
-        this.addJib(s + 22, v + (R() < 0.5 ? -9 : 9), 'log', 'down', 7 + R() * 3);
-        this.addCliff(s + 70, -v * 0.5, 18, 3.2 + R() * 2.5);
-        s += 120 + R() * 40;
+    const lip = (h, w, label = 'Wind lip') => ({ kind: 'gap', h, lip: 21 + R() * 5, w, back: 2.6, size: h > 1.7 ? 'L' : 'M', label });
+    // a stack of pillows stepping down the fall line, offset side to side
+    const pillows = (s, v, n) => {
+      for (let i = 0; i < n; i++) {
+        const r = 3.2 + R() * 1.8;
+        this.addMound(s + i * 9.5, v + (i % 2 ? 4 : -4) + (R() - 0.5) * 3, r, 1.5 + R() * 1.1, 0.85 + R() * 0.3);
       }
-      k++;
+      return n * 9.5 + 8;
+    };
+    let s = 100;
+    const seq = [
+      () => { this.addJump(s, -6, lip(1.3, 12)); return 75; },
+      () => pillows(s, 12, 4) + 40,
+      () => { this.addCliff(s, -10, 16, 2.6); this.addJib(s + 46, 12, 'log', 'flat', 9); return 100; },
+      () => { this.addRollers(s, 0, 16, 1.6, 12, 4); this.addJump(s + 58, 8, lip(1.8, 8, 'Natural kicker')); return 120; },
+      () => pillows(s, -14, 5) + 30,
+      () => { this.addJib(s, 6, 'log', 'down', 9); this.addJib(s + 24, -8, 'log', 'flat', 8); return 60; },
+      () => { this.addCliff(s, 8, 22, 3.8); return 95; },
+      () => { const a = pillows(s, 16, 3); pillows(s + 6, -12, 3); return a + 34; },
+      () => { this.addJump(s, 0, lip(2.0, 14)); return 85; },
+      () => { this.addCliff(s, -12, 18, 4.6); this.addJib(s + 52, 14, 'log', 'flat', 8); return 110; },
+      () => pillows(s, 2, 6) + 30,
+      () => { this.addRollers(s, -6, 14, 1.4, 11, 3); this.addJump(s + 50, -6, lip(1.5, 10)); return 100; },
+    ];
+    for (const f of seq) {
+      if (s > this.finishS - 90) break;
+      s += f() + R() * 25;
     }
   }
 
@@ -964,7 +1038,7 @@ export class Course {
         segs.push({ a, b, L, d: { x: dx / L, y: dy / L, z: dz / L }, s0: acc });
         acc += L;
       }
-      const halfW = j.kind === 'box' ? 0.24 : j.kind === 'log' ? 0.17 : 0.03;
+      const halfW = { box: 0.24, log: 0.17, tube: 0.2, wide: 0.45 }[j.kind] ?? 0.03;
       this.rails.push({ kind: j.kind, shape: j.shape, pts, segs, len: acc, halfW, s0: j.s, s1: j.s + j.len, v: j.v, ramp: j.ramp });
     }
   }
@@ -996,7 +1070,7 @@ export class Course {
       }
     }
     for (const r of this.rails) {
-      if (s > r.s0 - 8 - pad && s < r.s1 + 8 + pad && Math.abs(v - r.v) < 4 + pad) return false;
+      if (s > r.s0 - 36 - pad && s < r.s1 + 8 + pad && Math.abs(v - r.v) < 4 + pad) return false; // long approach lane
     }
     return true;
   }

@@ -16,7 +16,14 @@
 
 import * as THREE from 'three';
 
+export const FLOOD_MAX = 32;
+
 export const ATMO = {
+  uFloodN: { value: 0 },
+  uFloodP: { value: Array.from({ length: FLOOD_MAX }, () => new THREE.Vector3()) },
+  uFloodD: { value: Array.from({ length: FLOOD_MAX }, () => new THREE.Vector3(0, -1, 0)) },
+  uFloodI: { value: 9500 },
+  uFloodCol: { value: new THREE.Color(1.0, 0.9, 0.76) },
   uFarMap: { value: null },
   uFarMat: { value: new THREE.Matrix4() },
   uFarOn: { value: 0 },
@@ -30,12 +37,17 @@ export const ATMO = {
   uFogFall: { value: 1 / 160 },
 };
 
-const PARS = /* glsl */ `
+const PARS = () => /* glsl */ `
 uniform sampler2DShadow uFarMap;
 uniform mat4 uFarMat;
 uniform float uFarOn, uFarTexel, uFarNB, uNearR, uFogH, uFogFall;
 uniform vec3 uNearC, uSunDirW, uSunScat;
 varying vec3 vAtW;
+uniform int uFloodN;
+uniform vec3 uFloodP[${FLOOD_MAX}];
+uniform vec3 uFloodD[${FLOOD_MAX}];
+uniform float uFloodI;
+uniform vec3 uFloodCol;
 float atFarShadow(vec3 nV) {
   if (uFarOn < 0.5) return 1.0;
   vec3 wn = normalize((vec4(nV, 0.0) * viewMatrix).xyz);
@@ -106,13 +118,31 @@ export function patchWorldMaterial(mat, opts = {}) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vAtW;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvAtW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);');
-    let fs = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PARS);
+    let fs = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PARS());
     if (fs.includes('#include <lights_fragment_begin>')) fs = fs.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin);
     if (shadow) fs = fs.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= atFarShadow(normal);');
+    // floodlights at night: every tower's cone of light, unshadowed
+    fs = fs.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+if (uFloodN > 0) {
+  vec3 fwN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  vec3 facc = vec3(0.0);
+  for (int i = 0; i < ${FLOOD_MAX}; i++) {
+    if (i >= uFloodN) break;
+    vec3 L = uFloodP[i] - vAtW;
+    float d2 = max(dot(L, L), 4.0);
+    vec3 Ln = L * inversesqrt(d2);
+    float cone = smoothstep(0.62, 0.9, dot(-Ln, uFloodD[i]));
+    facc += vec3(cone * max(dot(fwN, Ln), 0.0) / d2);
+  }
+  reflectedLight.directDiffuse += facc * uFloodI * uFloodCol * BRDF_Lambert(material.diffuseColor);
+}`
+    );
     fs = fs.replace('#include <fog_fragment>', fogChunk(scale, cap));
     sh.fragmentShader = fs;
   };
-  const tag = `|atmo1-${scale}-${cap}-${shadow ? 1 : 0}`;
+  const tag = `|atmo2-${scale}-${cap}-${shadow ? 1 : 0}`;
   mat.customProgramCacheKey = function () {
     return (ownKey ? ownKey.call(this) : prevSrc) + tag;
   };

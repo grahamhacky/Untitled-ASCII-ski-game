@@ -96,15 +96,41 @@ It is a single self-contained file and runs straight from disk.
 
 ## Courses
 
-| Course | Style | Medals (bronze / silver / gold) |
-| --- | --- | --- |
-| Sunrise Park | Boxes, rails and kickers up to 2.4 m | 25k / 60k / 110k |
-| Pro Line | Square-cut tables up to 3.4 m, three-kicker tiers, kinked rails | 30k / 75k / 140k |
-| Pillow Basin | Backcountry: pillows, cliffs and trees | 20k / 50k / 95k |
-| Jib Garden | Four lanes of rails, tubes, handrails, kinks and spines at dusk | 20k / 50k / 90k |
-| Glacier Slopestyle | Contest line: rail section, gap jumps, step-down, spine, a three-kicker tier, big table | 30k / 70k / 130k |
-| Big Air | Steep in-run, XL kickers and two 4.3 m mega kickers | 30k / 70k / 130k |
-| Summit Terraces | Six tiers of three square-cut kickers side by side (small to mega), on a 15 to 16 degree glacier in-run | 35k / 85k / 160k |
+Every course is a terrain park rated like a trail sign, shown in the course
+select, on the loading screen and on a board at the drop-in. Each one has its
+own line: no two use the same sequence, and the features change size, shape
+and type down the run so there is always something new ahead.
+
+| Rating | Course | Line | Medals (bronze / silver / gold) |
+| --- | --- | --- | --- |
+| Green circle | Sunrise Park | Butter mounds, wide boxes, tubes and small kickers | 20k / 50k / 95k |
+| Blue square | Jib Garden | Under the lights: rails, tubes, ledges, up-boxes, a spine and a step-up | 20k / 50k / 90k |
+| Blue square | Summit Terraces | Terraces cut into the glacier: every tier has a small, medium and big line | 30k / 75k / 140k |
+| Black diamond | Glacier Slopestyle | Contest line: rail garden, gap jump, step-down, spine, a tier and a big table | 30k / 70k / 130k |
+| Black diamond | Pro Line | Handrails, a step-up, a gap, kinked rails and big tables to a step-down finish | 30k / 75k / 140k |
+| Double black | Pillow Basin | Off the map: pillow stacks, cliff bands, wind lips and fallen logs | 20k / 50k / 95k |
+| Double black | Big Air | Steep in-run, a gap, a step-down, an XL spine and two mega kickers | 30k / 70k / 130k |
+
+Jib features: round rails, flat and kinked boxes, up-boxes, down-flat-downs,
+fat culvert tubes, concrete ledges with steel coping and fallen logs. Big
+jumps on the contest courses are lined with blue safety netting; the start
+area has the rating board, a warming hut and a giant (unbranded) inflatable.
+
+## Sky and weather
+
+Settings, Sky and weather:
+
+- **Sky.** Course default, Dawn, Crisp morning, Bluebird, Afternoon, Golden
+  hour, Sunset, Overcast or Night session. Clouds are a real cloud deck
+  drawn over the scattering sky: billowing, self-shadowed, with warm tops,
+  blue-grey bellies and a silver lining against the sun. Night brings stars,
+  the moon and floodlight towers down both sides of the run that light the
+  snow, features and trees.
+- **Weather.** Course default, Clear, Light snow or Heavy snow. Snow thickens
+  the cloud and the haze and dims the sun.
+
+The game never lowers your graphics settings on its own: the quality you pick
+is the quality you get.
 
 The course select shows a map of every feature, the course length, vertical
 drop and counts, your best session score and the medal targets. Browsing is

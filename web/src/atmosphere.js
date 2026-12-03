@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { DEG, lerp, clamp } from './util.js';
 import { ATMO } from './world.js';
+import { CloudDome } from './sky.js';
 
 export class Atmosphere {
   constructor(renderer, scene, def, quality) {
@@ -24,20 +25,27 @@ export class Atmosphere {
     u.mieCoefficient.value = 0.0045;
     u.mieDirectionalG.value = 0.82;
     u.sunPosition.value.copy(this.sunDir);
+    // every cloud is drawn by the dome below; the sky shader's own soft
+    // cloud layer would only smear a blurry blob over it
     if (u.cloudCoverage) {
-      u.cloudCoverage.value = def.snowfall ? 0.62 : 0.32;
-      u.cloudDensity.value = def.snowfall ? 0.55 : 0.4;
-      u.cloudScale.value = 0.00018;
-      u.cloudSpeed.value = 0.00001;
-      u.cloudElevation.value = 0.5;
+      u.cloudCoverage.value = 0;
+      u.cloudDensity.value = 0;
     }
+    const night = !!def.night;
+    const overcast = def.overcast || 0;
+    sky.visible = !night;
     this.sky = sky;
     scene.add(sky);
 
-    // sun colour warms as it drops toward the horizon
+    // sun colour warms as it drops toward the horizon; at night the moon
+    // stands in for it, cold and faint
     const warm = clamp(1 - def.sun.elev / 40, 0, 1);
-    this.sunColor = new THREE.Color().setRGB(1, lerp(0.96, 0.8, warm), lerp(0.9, 0.62, warm));
-    const sun = new THREE.DirectionalLight(this.sunColor, lerp(9.5, 7.0, warm) * (def.snowfall ? 0.75 : 1));
+    this.sunColor = night
+      ? new THREE.Color().setRGB(0.62, 0.72, 1.0)
+      : new THREE.Color().setRGB(1, lerp(0.96, 0.8, warm), lerp(0.9, 0.62, warm));
+    const snowK = def.snowfall ? (def.snowfall > 1.5 ? 0.5 : 0.75) : 1;
+    const sunI = night ? 0.5 : lerp(9.5, 7.0, warm) * snowK * (1 - overcast * 0.8);
+    const sun = new THREE.DirectionalLight(this.sunColor, sunI);
     sun.castShadow = true;
     const S = quality.shadowSize;
     sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
@@ -68,27 +76,63 @@ export class Atmosphere {
         envSky.material.uniforms[k].value = v && v.clone ? v.clone() : v;
       }
     }
+    envSky.visible = !night;
     // a white snowfield below the horizon so the ground bounce is right
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(400, 32).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.9, 0.95, 1.05) })
-    );
+    const groundMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.9, 0.95, 1.05) });
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 32).rotateX(-Math.PI / 2), groundMat);
     ground.position.y = -8;
     envScene.add(envSky, ground);
+
+    // the haze takes the colour of the sky at the horizon
+    let fogCol;
+    const dome = new CloudDome();
+    const U = dome.uniforms;
+    if (night) {
+      fogCol = new THREE.Color().setRGB(0.05, 0.065, 0.1);
+      U.uZenith.value.setRGB(0.008, 0.014, 0.04);
+      U.uHorizon.value.copy(fogCol);
+      U.uBright.value = 0.12;
+      groundMat.color.setRGB(0.03, 0.035, 0.05);
+    } else {
+      fogCol = this.sampleHorizon(envScene);
+      U.uHorizon.value.copy(fogCol);
+      U.uZenith.value.copy(fogCol).multiply(new THREE.Color().setRGB(0.5, 0.68, 1.0));
+      if (overcast > 0) {
+        // under a lid of cloud the light is grey, not blue
+        const g = new THREE.Color().setScalar((fogCol.r + fogCol.g + fogCol.b) / 3);
+        U.uZenith.value.lerp(g.clone().multiplyScalar(0.8), overcast);
+        U.uHorizon.value.lerp(g, overcast * 0.85);
+      }
+      U.uBright.value = (fogCol.r + fogCol.g + fogCol.b) / 3 * lerp(1.5, 0.95, overcast);
+    }
+    U.uSun.value.copy(this.sunDir);
+    U.uSunCol.value.copy(this.sunColor);
+    U.uCover.value = def.clouds ?? 0.3;
+    U.uOvercast.value = overcast;
+    U.uDensity.value = lerp(1.0, 1.6, overcast);
+    U.uNight.value = night ? 1 : 0;
+    this.dome = dome;
+    scene.add(dome.mesh);
+    envScene.add(dome.make(800));
+    // overcast light comes from the whole sky instead of the sun
+    if (overcast > 0) fogCol.lerp(new THREE.Color().setScalar((fogCol.r + fogCol.g + fogCol.b) / 3), 0.85 * overcast);
+
     this.envRT = pmrem.fromScene(envScene, 0, 0.1, 2000);
     scene.environment = this.envRT.texture;
-    scene.environmentIntensity = def.snowfall ? 0.8 : 0.72;
+    scene.environmentIntensity = (def.snowfall ? 0.8 : 0.72) * (1 + overcast * 0.9) * (night ? 1.4 : 1);
     pmrem.dispose();
 
-    // fog: sample the horizon of the rendered sky
-    const fogCol = this.sampleHorizon(envScene);
     this.skyColor = fogCol.clone();
     scene.fog = new THREE.FogExp2(fogCol, def.fog);
     this.fogBase = def.fog;
     scene.background = null;
     ATMO.uSunDirW.value.copy(this.sunDir);
     const fl = (fogCol.r + fogCol.g + fogCol.b) / 3;
-    ATMO.uSunScat.value.copy(this.sunColor).multiplyScalar(fl * (def.snowfall ? 0.4 : 1.0) * lerp(0.5, 1.0, clamp(def.sun.elev / 25, 0, 1)));
+    ATMO.uSunScat.value.copy(this.sunColor).multiplyScalar(night ? 0 : fl * (def.snowfall ? 0.4 : 1.0) * (1 - overcast) * lerp(0.5, 1.0, clamp(def.sun.elev / 25, 0, 1)));
+  }
+
+  update(t) {
+    this.dome.update(t);
   }
 
   sampleHorizon(envScene) {

@@ -95,7 +95,8 @@ export class Audio {
     set(this.carve.f.frequency, lerp(2600, 1200, soft) + Math.abs(sk.edge) * 600);
     set(this.scrape.g.gain, ground ? clamp(sk.skid * 0.35 + sk.brake * 0.6, 0, 0.8) * clamp(spd / 10, 0, 1) * (1 - soft * 0.6) : 0, 0.04);
     const railing = active && sk.mode === 'rail';
-    const kind = railing ? sk.course.rails[sk.rail.ri].kind : null;
+    const k0 = railing ? sk.course.rails[sk.rail.ri].kind : null;
+    const kind = k0 === 'tube' ? 'rail' : k0 === 'wide' ? 'box' : k0;
     set(this.grind.g.gain, railing && kind === 'rail' ? 0.38 : railing && kind === 'box' ? 0.12 : 0, 0.03);
     set(this.grind.f.frequency, kind === 'box' ? 1100 : 1900 + (railing ? sk.rail.v * 20 : 0));
     set(this.grindLow.g.gain, railing ? (kind === 'log' ? 0.5 : kind === 'box' ? 0.35 : 0.1) : 0, 0.03);
@@ -144,6 +145,8 @@ export class Audio {
 
   railOn(kind) {
     if (!this.ctx) return;
+    if (kind === 'tube') kind = 'rail';
+    if (kind === 'wide') kind = 'box';
     const t = this.ctx.currentTime;
     if (kind === 'rail') {
       const o = this.ctx.createOscillator();

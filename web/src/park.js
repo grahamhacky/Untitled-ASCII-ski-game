@@ -82,6 +82,14 @@ export function buildPark(course, scene, quality) {
   ];
   const bark = new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: 0.95, normalMap: barkNormal(), normalScale: new THREE.Vector2(1.6, 1.6) });
   const snowCap = new THREE.MeshStandardMaterial({ color: 0xf2f5f9, roughness: 0.7 });
+  const tubeMats = [
+    new THREE.MeshStandardMaterial({ color: 0x1d6fd8, metalness: 0.35, roughness: 0.4 }),
+    new THREE.MeshStandardMaterial({ color: 0xe8e9ea, metalness: 0.3, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0xd4381e, metalness: 0.35, roughness: 0.4 }),
+  ];
+  const tubeInside = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.9 });
+  const coping = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.9, roughness: 0.36 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xc2bcb1, roughness: 0.92, map: concreteTexture() });
 
   for (const r of course.rails) {
     const pts = r.pts.map((p) => new THREE.Vector3(p.x, p.y, p.z));
@@ -101,7 +109,32 @@ export function buildPark(course, scene, quality) {
         cap.position.copy(p);
         group.add(cap);
       }
-    } else if (r.kind === 'box') {
+    } else if (r.kind === 'tube') {
+      // a culvert tube: a fat painted pipe, ridden on its crown
+      const path = new THREE.CurvePath();
+      for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+      const rad = r.halfW;
+      const tube = new THREE.TubeGeometry(path, Math.max(8, Math.round(r.len * 4)), rad, 24, false);
+      tube.translate(0, -rad, 0);
+      const m = new THREE.Mesh(tube, R.pick(tubeMats));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      group.add(m);
+      // open ends with a dark inside and a rolled steel rim
+      for (const [i, j] of [[0, 1], [pts.length - 1, pts.length - 2]]) {
+        const d = pts[i].clone().sub(pts[j]).normalize();
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.022, 8, 28), darkSteel);
+        rim.position.copy(pts[i]).y -= rad;
+        rim.lookAt(rim.position.clone().add(d));
+        group.add(rim);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(rad * 0.97, 28), tubeInside);
+        hole.position.copy(rim.position).addScaledVector(d, -0.01);
+        hole.lookAt(hole.position.clone().add(d));
+        group.add(hole);
+      }
+      addPosts(r, 0.03, darkSteel, rad * 2);
+    } else if (r.kind === 'box' || r.kind === 'wide') {
+      const ledge = r.kind === 'wide';
       const top = [];
       const sides = [];
       for (const sg of r.segs) {
@@ -120,15 +153,17 @@ export function buildPark(course, scene, quality) {
         tp.translate(mid.x, mid.y - 0.015, mid.z);
         top.push(tp);
         // body down into the snow
-        const depth = 0.55;
+        // deep enough to reach into the snow at both ends of the segment
+        const depth = Math.max(0.55, a.y - course.H(a.x, a.z) + 0.3, b.y - course.H(b.x, b.z) + 0.3);
         const bd = new THREE.BoxGeometry(r.halfW * 2 - 0.02, depth, L);
         bd.translate(0, -depth / 2 - 0.03, 0);
         bd.applyMatrix4(basis);
         bd.translate(mid.x, mid.y, mid.z);
         sides.push(bd);
       }
-      const tm = new THREE.Mesh(mergeGeometries(top), boxTop);
-      const sm = new THREE.Mesh(mergeGeometries(sides), R.pick(boxSides));
+      // a ledge is a concrete block with a steel coping; a box is painted with a plastic top
+      const tm = new THREE.Mesh(mergeGeometries(top), ledge ? coping : boxTop);
+      const sm = new THREE.Mesh(mergeGeometries(sides), ledge ? concrete : R.pick(boxSides));
       for (const m of [tm, sm]) {
         m.castShadow = true;
         m.receiveShadow = true;
@@ -172,15 +207,15 @@ export function buildPark(course, scene, quality) {
     }
   }
 
-  function addPosts(r, rad, mat) {
+  function addPosts(r, rad, mat, drop = 0) {
     const geos = [];
     for (let d = 0.35; d < r.len; d += 2.2) {
       const p = course.railPoint(r, Math.min(d, r.len - 0.2));
       const gy = course.H(p.x, p.z);
-      const h = p.y - gy + 0.4;
+      const h = p.y - drop - gy + 0.4;
       if (h < 0.1) continue;
       const g = new THREE.CylinderGeometry(rad, rad, h, 8);
-      g.translate(p.x, p.y - h / 2 - 0.02, p.z);
+      g.translate(p.x, p.y - drop - h / 2 - 0.02, p.z);
       geos.push(g);
       // foot plate along the rail, sitting in the snow
       const plate = new THREE.BoxGeometry(0.06, 0.03, 0.5);
@@ -246,6 +281,8 @@ export function buildPark(course, scene, quality) {
   }
 
   buildContestDressing(course, group, R);
+  buildStartArea(course, group, R);
+  buildNetting(course, group);
 
   // start and finish arches
   const arch = (s, text, sub, bg) => {
@@ -536,4 +573,349 @@ function buildContestDressing(course, group, R) {
   cubeGeo.translate(0, 0.78, 0);
   const cubeMat = new THREE.MeshStandardMaterial({ map: cubeTex, roughness: 0.7 });
   inst(cubeGeo, cubeMat, cubes, (it) => [at(it.s, it.v), yaw(it.s) + it.r]);
+}
+
+// --- materials drawn on canvas ------------------------------------------------
+
+let concreteTex = null;
+function concreteTexture() {
+  if (concreteTex) return concreteTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b9b5ae';
+  g.fillRect(0, 0, 256, 256);
+  const R = mulberry32(71);
+  // aggregate speckle and a few pour lines
+  for (let i = 0; i < 5200; i++) {
+    const l = 150 + R() * 80;
+    g.fillStyle = `rgba(${l},${l - 4},${l - 10},${0.25 + R() * 0.35})`;
+    g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2);
+  }
+  g.strokeStyle = 'rgba(80,76,70,0.25)';
+  for (let i = 0; i < 3; i++) {
+    g.beginPath();
+    const y = 40 + i * 80 + R() * 20;
+    g.moveTo(0, y);
+    for (let x = 0; x <= 256; x += 32) g.lineTo(x, y + (R() - 0.5) * 4);
+    g.stroke();
+  }
+  concreteTex = new THREE.CanvasTexture(c);
+  concreteTex.colorSpace = THREE.SRGBColorSpace;
+  concreteTex.wrapS = concreteTex.wrapT = THREE.RepeatWrapping;
+  return concreteTex;
+}
+
+// The trail rating symbol: green circle, blue square, black diamond, or two
+// black diamonds.
+export function drawRating(g, cx, cy, size, level) {
+  g.save();
+  const r = size / 2;
+  if (level <= 1) {
+    g.fillStyle = '#1f9d4c';
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fill();
+  } else if (level === 2) {
+    g.fillStyle = '#1f5fe0';
+    g.fillRect(cx - r * 0.9, cy - r * 0.9, r * 1.8, r * 1.8);
+  } else {
+    const n = level >= 4 ? 2 : 1;
+    const dr = n === 2 ? r * 0.86 : r;
+    g.fillStyle = '#111317';
+    for (let i = 0; i < n; i++) {
+      const x = cx + (n === 2 ? (i - 0.5) * dr * 1.55 : 0);
+      g.beginPath();
+      g.moveTo(x, cy - dr);
+      g.lineTo(x + dr * 0.78, cy);
+      g.lineTo(x, cy + dr);
+      g.lineTo(x - dr * 0.78, cy);
+      g.closePath();
+      g.fill();
+    }
+  }
+  g.restore();
+}
+
+// --- the start area: rating board, a warming hut and an inflatable ----------
+
+function buildStartArea(course, group, R) {
+  const def = course.def;
+  const level = def.difficulty || 1;
+  const w = course.halfWidth * 0.62;
+  const yaw = (s) => -Math.atan(course.centerDX(s));
+  const ground = (s, v) => {
+    const x = course.centerX(s) + v;
+    return new THREE.Vector3(x, course.H(x, -s), -s);
+  };
+
+  // the rating board, facing riders at the top
+  {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f2ec';
+    g.fillRect(0, 0, 1024, 512);
+    g.fillStyle = '#d9481c';
+    g.fillRect(0, 0, 1024, 70);
+    g.fillStyle = '#ffffff';
+    g.font = 'italic 800 46px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText('SENJE TERRAIN PARK', 36, 37);
+    drawRating(g, 190, 280, 230, level);
+    g.fillStyle = '#16181c';
+    g.font = '800 84px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+    g.fillText(def.name.toUpperCase(), 360, 220);
+    g.font = '600 48px "Barlow", Arial, sans-serif';
+    g.fillStyle = '#3a3e45';
+    const RAT = ['', 'Beginner', 'Intermediate', 'Advanced', 'Expert only'];
+    g.fillText(RAT[level], 360, 300);
+    g.font = '500 30px "Barlow", Arial, sans-serif';
+    g.fillStyle = '#6a6f78';
+    g.fillText('Inspect every feature before you hit it.', 360, 372);
+    g.fillText('Look before you drop. Know your line.', 360, 414);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const s = 9;
+    const v = w + 4.5;
+    const p = ground(s, v);
+    const board = new THREE.Group();
+    const frame = new THREE.MeshStandardMaterial({ color: 0x23262b, metalness: 0.6, roughness: 0.45 });
+    const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 0.08), [frame, frame, frame, frame, face, frame]);
+    panel.position.y = 2.6;
+    panel.castShadow = true;
+    board.add(panel);
+    for (const x of [-1.8, 1.8]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.8, 0.12), frame);
+      post.position.set(x, 1.6, -0.08);
+      post.castShadow = true;
+      board.add(post);
+    }
+    board.position.copy(p).y -= 0.25;
+    // turned a little toward the line so it reads from the drop-in
+    board.rotation.y = yaw(s) - 0.35;
+    group.add(board);
+  }
+
+  // a small timber warming hut on the other side of the start
+  {
+    const s = -6;
+    const v = -(w + 9);
+    const p = ground(s, v);
+    const hut = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.85, map: plankTexture() });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x2a2421, roughness: 0.7 });
+    const roofSnow = new THREE.MeshStandardMaterial({ color: 0xf3f6fa, roughness: 0.75 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.08, metalness: 0.2, emissive: 0xffb866, emissiveIntensity: 0.35 });
+    const W = 5.2, D = 4, H = 2.7;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wood);
+    body.position.y = H / 2 - 0.3;
+    body.castShadow = body.receiveShadow = true;
+    hut.add(body);
+    // pitched roof with a thick cap of snow
+    for (const side of [-1, 1]) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.8, 0.18, D / 2 / Math.cos(0.5) + 0.5), trim);
+      slab.position.set(0, H - 0.3 + 0.62, side * D * 0.26);
+      slab.rotation.x = side * 0.5;
+      slab.castShadow = true;
+      hut.add(slab);
+      const snow = new THREE.Mesh(new THREE.BoxGeometry(W + 0.75, 0.28, D / 2 / Math.cos(0.5) + 0.42), roofSnow);
+      snow.position.set(0, H - 0.3 + 0.84, side * D * 0.26);
+      snow.rotation.x = side * 0.5;
+      snow.castShadow = true;
+      hut.add(snow);
+    }
+    const gable = new THREE.BufferGeometry();
+    const gy = H - 0.3;
+    gable.setAttribute('position', new THREE.Float32BufferAttribute([-W / 2, gy, -D / 2, -W / 2, gy, D / 2, -W / 2, gy + 1.1, 0, W / 2, gy, D / 2, W / 2, gy, -D / 2, W / 2, gy + 1.1, 0], 3));
+    gable.computeVertexNormals();
+    hut.add(new THREE.Mesh(gable, wood));
+    // a window and a door on the side facing the run
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), glass);
+    win.position.set(W / 2 + 0.01, 1.4, -0.7);
+    win.rotation.y = Math.PI / 2;
+    hut.add(win);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.9), trim);
+    door.position.set(W / 2 + 0.01, 0.65, 1.0);
+    door.rotation.y = Math.PI / 2;
+    hut.add(door);
+    // a stovepipe
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.4, 10), trim);
+    pipe.position.set(-1.4, H + 0.9, -0.8);
+    hut.add(pipe);
+    hut.position.copy(p).y -= 0.05;
+    hut.rotation.y = yaw(s);
+    group.add(hut);
+  }
+
+  // a big inflatable drink can beside the start, unbranded
+  {
+    const s = 20;
+    const v = w + 6;
+    if (course.clearOfFeatures(s, v, 2)) {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 512;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 512);
+      gr.addColorStop(0, '#ff7a1a');
+      gr.addColorStop(1, '#e0400f');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 1024, 512);
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.moveTo(0, 330);
+      g.bezierCurveTo(300, 250, 600, 430, 1024, 320);
+      g.lineTo(1024, 380);
+      g.bezierCurveTo(600, 490, 300, 310, 0, 390);
+      g.fill();
+      g.font = 'italic 900 150px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (const x of [256, 768]) g.fillText('SENJE', x, 200);
+      g.font = '700 42px "Barlow", Arial, sans-serif';
+      g.fillText('MOUNTAIN FUEL', 256, 300);
+      g.fillText('MOUNTAIN FUEL', 768, 300);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      // a can profile, lathed: rolled base, body, shoulder and lid
+      const prof = [
+        [0, 0], [1.05, 0.02], [1.22, 0.18], [1.3, 0.42], [1.3, 3.7], [1.22, 4.05], [1.02, 4.32], [1.0, 4.42], [0.9, 4.42], [0, 4.4],
+      ].map(([x, y]) => new THREE.Vector2(x, y));
+      const can = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.05 }));
+      // the label maps along the lathe's v; re-map it to run up the body only
+      const uv = can.geometry.attributes.uv;
+      const pos = can.geometry.attributes.position;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, clamp((pos.getY(i) - 0.42) / (3.7 - 0.42), 0.001, 0.999));
+      can.castShadow = true;
+      can.receiveShadow = true;
+      // tethered: a slight lean, as if the wind leans on it
+      const holder = new THREE.Group();
+      holder.add(can);
+      const p = ground(s, v);
+      holder.position.copy(p).y -= 0.15;
+      holder.rotation.set(0.04, yaw(s) + R() * 6.28, -0.03);
+      group.add(holder);
+    }
+  }
+}
+
+let plankTex = null;
+function plankTexture() {
+  if (plankTex) return plankTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const R = mulberry32(5);
+  for (let y = 0; y < 256; y += 32) {
+    const l = 0.85 + R() * 0.3;
+    g.fillStyle = `rgb(${Math.round(150 * l)},${Math.round(112 * l)},${Math.round(80 * l)})`;
+    g.fillRect(0, y, 256, 32);
+    g.fillStyle = 'rgba(40,26,16,0.55)';
+    g.fillRect(0, y + 30, 256, 2);
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle = `rgba(70,46,28,${0.08 + R() * 0.12})`;
+      g.fillRect(0, y + R() * 30, 256, 1);
+    }
+  }
+  plankTex = new THREE.CanvasTexture(c);
+  plankTex.colorSpace = THREE.SRGBColorSpace;
+  plankTex.wrapS = plankTex.wrapT = THREE.RepeatWrapping;
+  return plankTex;
+}
+
+// --- blue safety netting along the landings of the big jumps -----------------
+
+let netTex = null;
+function netTexture() {
+  if (netTex) return netTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(40,110,235,1)';
+  g.lineWidth = 5;
+  for (let i = -128; i < 256; i += 16) {
+    g.beginPath();
+    g.moveTo(i, 0);
+    g.lineTo(i + 128, 128);
+    g.moveTo(i + 128, 0);
+    g.lineTo(i, 128);
+    g.stroke();
+  }
+  // a solid top band
+  g.fillStyle = 'rgba(30,90,220,1)';
+  g.fillRect(0, 0, 128, 10);
+  netTex = new THREE.CanvasTexture(c);
+  netTex.colorSpace = THREE.SRGBColorSpace;
+  netTex.wrapS = THREE.RepeatWrapping;
+  netTex.anisotropy = 8;
+  return netTex;
+}
+
+function buildNetting(course, group) {
+  const style = course.def.style;
+  if (style === 'bc' || style === 'park' || style === 'jib') return;
+  const big = course.feats.filter((f) => (f.type === 'jump' || f.type === 'gap') && f.h >= 2.2);
+  if (!big.length) return;
+  const H = 1.5;
+  const pos = [];
+  const uvs = [];
+  const idx = [];
+  const posts = [];
+  // a point is free if no other ridable feature is there
+  const free = (s, v, self) => {
+    for (const g of course.feats) {
+      if (g === self) continue;
+      if (s > g.s + g.u0 - 3 && s < g.s + g.u1 + 3 && Math.abs(v - g.v) < (g.landW || g.w || 8) * 0.5 + 1.5) return false;
+    }
+    for (const r of course.rails) if (s > r.s0 - 4 && s < r.s1 + 4 && Math.abs(v - r.v) < 3) return false;
+    return Math.abs(v) < course.halfWidth + 6;
+  };
+  for (const f of big) {
+    const a = f.s + f.prof.lipU + f.deck * 0.6;
+    const b = f.s + f.u1 + 4;
+    const half = (f.landW || f.w * 1.6) * 0.5 + 3;
+    for (const side of [-1, 1]) {
+      const v = f.v + side * half;
+      let n = 0;
+      let u = 0;
+      for (let s = a; s <= b; s += 2) {
+        if (!free(s, v, f)) {
+          n = 0;
+          continue;
+        }
+        const x = course.centerX(s) + v;
+        const y = course.H(x, -s);
+        const base = pos.length / 3;
+        pos.push(x, y - 0.05, -s, x, y + H, -s);
+        uvs.push(u, 0, u, 1);
+        u += 2 / H / 1.0;
+        if (n > 0) idx.push(base - 2, base, base - 1, base - 1, base, base + 1);
+        if (n % 2 === 0) posts.push(new THREE.Vector3(x, y, -s));
+        n++;
+      }
+    }
+  }
+  if (!idx.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const net = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: netTexture(), transparent: true, depthWrite: false, alphaTest: 0.02, side: THREE.DoubleSide, roughness: 0.8 }));
+  net.castShadow = true;
+  group.add(net);
+  const pg = new THREE.CylinderGeometry(0.03, 0.03, H + 0.2, 6);
+  pg.translate(0, H / 2, 0);
+  const im = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.5 }), posts.length);
+  const m = new THREE.Matrix4();
+  posts.forEach((p, i) => im.setMatrixAt(i, m.makeTranslation(p.x, p.y - 0.1, p.z)));
+  im.castShadow = true;
+  group.add(im);
 }

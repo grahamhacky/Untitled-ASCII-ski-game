@@ -19,6 +19,8 @@ import { Audio } from './audio.js';
 import { UI, pb, medalFor } from './ui.js';
 import { clamp } from './util.js';
 import { ATMO, patchScene, FarShadow } from './world.js';
+import { resolveEnv } from './env.js';
+import { buildFloodlights } from './floodlights.js';
 
 const QUALITY = {
   low: { treeNear: 40, treeMid: 180, far: 0, pom: 0, ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
@@ -29,7 +31,7 @@ const QUALITY = {
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
 
-const defaults = { quality: 'high', outfit: 0, camera: 1, invert: false, fps: false, volume: 0.8, rumble: true };
+const defaults = { sky: 'course', weather: 'course', quality: 'high', outfit: 0, camera: 1, invert: false, fps: false, volume: 0.8, rumble: true };
 
 function loadSave() {
   try {
@@ -72,8 +74,6 @@ class Game {
     this.time = 0;
     this.runTime = 0;
     this.fps = 60;
-    this.renderScale = 1;
-    this.frameAcc = [];
     this.flash = 0;
     this.notice = '';
     this.noticeT = 0;
@@ -110,7 +110,7 @@ class Game {
   }
 
   resize() {
-    const pr = Math.min(devicePixelRatio || 1, this.q.pr) * this.renderScale;
+    const pr = Math.min(devicePixelRatio || 1, this.q.pr);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
@@ -161,9 +161,11 @@ class Game {
     this.resize();
     const scene = new THREE.Scene();
     this.scene = scene;
-    const course = new Course(def);
+    const env = resolveEnv(def, this.settings);
+    const course = new Course(env);
     this.course = course;
-    this.atmo = new Atmosphere(this.renderer, scene, def, q);
+    this.atmo = new Atmosphere(this.renderer, scene, env, q);
+    this.renderer.toneMappingExposure = env.exposure;
     say(0.06, 'Shaping the mountain');
     await nextFrame();
     if (stale()) return;
@@ -191,6 +193,7 @@ class Game {
     await nextFrame();
     if (stale()) return;
     this.park = buildPark(course, scene, q);
+    buildFloodlights(course, scene, env);
     const carved = buildCarved(course, tb.material, q);
     scene.add(carved);
     this.rider = new Rider(scene, course, this.settings.outfit);
@@ -384,7 +387,7 @@ class Game {
   }
 
   openSettings(after) {
-    const before = this.settings.quality;
+    const before = this.settings.quality + '|' + this.settings.sky + '|' + this.settings.weather;
     this.ui.settings(
       this.settings,
       (key, v) => {
@@ -400,8 +403,7 @@ class Game {
       },
       () => {
         this.persist();
-        if (this.settings.quality !== before) {
-          this.renderScale = 1;
+        if (this.settings.quality + '|' + this.settings.sky + '|' + this.settings.weather !== before) {
           this.load(this.courseIndex);
           return;
         }
@@ -521,6 +523,7 @@ class Game {
       this.fx.update(this.state === 'results' ? 0 : dt, this.time, this.skier, this.rider, this.camera);
       this.park.update(this.time);
     }
+    this.atmo.update(this.time);
     this.atmo.follow(new THREE.Vector3(this.skier.pos.x, this.skier.pos.y, this.skier.pos.z));
     ATMO.uNearC.value.copy(this.atmo.sun.target.position);
     ATMO.uNearR.value = this.atmo.shadowSize;
@@ -551,7 +554,6 @@ class Game {
     this.updateMotionBlur(dt);
     this.post.draw(this.time, this.flash * 0.6);
     this.input.endFrame();
-    this.adaptQuality(real);
   }
 
   ride(inp, dt) {
@@ -621,23 +623,6 @@ class Game {
           this.chase.snap(new THREE.Vector3(sk.pos.x, sk.pos.y + 1, sk.pos.z), d);
         }
         break;
-    }
-  }
-
-  // if the machine cannot hold the frame rate, render fewer pixels
-  adaptQuality(real) {
-    if (this.state !== 'ride') {
-      this.frameAcc.length = 0;
-      return;
-    }
-    this.frameAcc.push(real);
-    if (this.frameAcc.length < 240) return;
-    const avg = this.frameAcc.reduce((a, b) => a + b, 0) / this.frameAcc.length;
-    this.frameAcc.length = 0;
-    if (avg > 1 / 38 && this.renderScale > 0.6) {
-      this.renderScale = Math.max(0.6, this.renderScale - 0.15);
-      this.resize();
-      this.setNotice('Render scale lowered to hold the frame rate');
     }
   }
 

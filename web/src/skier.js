@@ -610,7 +610,7 @@ export class Skier {
     R.t += dt;
     const g = R.seg || c.railPoint(r, R.d).seg;
     const sliding = R.stance === 1 || R.stance === 3;
-    const mu = r.kind === 'box' ? 0.07 : r.kind === 'log' ? 0.12 : 0.05;
+    const mu = { box: 0.07, wide: 0.075, log: 0.12, tube: 0.06 }[r.kind] ?? 0.05;
     let a = -G * g.d.y - mu * G * Math.sqrt(Math.max(0, 1 - g.d.y * g.d.y)) * (sliding ? 1.25 : 1);
     a -= DRAG * R.v * R.v;
     R.v += a * dt;
@@ -620,7 +620,7 @@ export class Skier {
     // balance: an inverted pendulum, nudged by the bar's chatter
     R.wob += dt;
     const chatter = Math.sin(R.wob * 7.3) * 0.6 + Math.sin(R.wob * 3.1 + 1.7) * 0.8 + Math.sin(R.wob * 13.7) * 0.3;
-    const unstable = (r.kind === 'rail' ? 1.25 : r.kind === 'log' ? 1.35 : 0.85) * (1 + R.err * 1.5);
+    const unstable = ({ rail: 1.25, log: 1.35, tube: 1.05, wide: 0.62 }[r.kind] ?? 0.85) * (1 + R.err * 1.5);
     const steer = inp.steer;
     R.balV += (R.bal * 3.2 * unstable + chatter * 0.9 * unstable - steer * 6.2 - R.balV * 1.8) * dt;
     R.bal += R.balV * dt;
@@ -629,7 +629,7 @@ export class Skier {
 
     if (Math.abs(R.bal) >= 1) {
       this.leaveRail(false);
-      this.doCrash('rail', 'Lost balance on the ' + (r.kind === 'box' ? 'box' : r.kind === 'log' ? 'log' : 'rail'));
+      this.doCrash('rail', 'Lost balance on the ' + ({ box: 'box', log: 'log', tube: 'tube', wide: 'ledge' }[r.kind] || 'rail'));
       return;
     }
     // pop off the bar

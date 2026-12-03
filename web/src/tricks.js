@@ -76,6 +76,8 @@ export function nameRail(ev) {
   parts.push(STANCE[ev.stance]);
   if (ev.kind === 'box') parts.push('(Box)');
   if (ev.kind === 'log') parts.push('(Log)');
+  if (ev.kind === 'tube') parts.push('(Tube)');
+  if (ev.kind === 'wide') parts.push('(Ledge)');
   return parts.join(' ');
 }
 
@@ -86,6 +88,8 @@ export function scoreRail(ev) {
   if (ev.stance === 2) pts *= 1.15;
   if (ev.kind === 'rail') pts *= 1.2;
   if (ev.kind === 'log') pts *= 1.1;
+  if (ev.kind === 'tube') pts *= 1.1;
+  if (ev.kind === 'wide') pts *= 0.9;
   return Math.round(pts);
 }
 

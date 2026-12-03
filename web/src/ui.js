@@ -4,11 +4,29 @@
 // The look is broadcast sport graphics: condensed display type, slanted chips
 // in the accent colour and dark glass panels that sit over the 3D scene.
 
-import { COURSES, Course } from './course.js';
+import { COURSES, Course, RATINGS } from './course.js';
 import { OUTFITS } from './rider.js';
 import { GRABS } from './skier.js';
+import { SKIES, WEATHER } from './env.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+// trail rating symbol, as on a mountain sign: green circle, blue square,
+// black diamond, double black diamond
+const RATING_COL = ['', '#25b35a', '#2f6fe8', '#0f1114', '#0f1114'];
+function ratingIcon(level, size = 16) {
+  const c = RATING_COL[level] || RATING_COL[1];
+  // dark symbols get a thin light rim so they read on the dark glass
+  const rim = level >= 3 ? ' stroke="rgba(255,255,255,0.85)" stroke-width="1.1"' : '';
+  const dia = (x) => `<path d="M${x} 1.5 L${x + 6} 8 L${x} 14.5 L${x - 6} 8 Z" fill="${c}"${rim}/>`;
+  let body;
+  if (level <= 1) body = `<circle cx="8" cy="8" r="6.5" fill="${c}"/>`;
+  else if (level === 2) body = `<rect x="2" y="2" width="12" height="12" fill="${c}"/>`;
+  else if (level === 3) body = dia(8);
+  else body = dia(7) + dia(17);
+  const w = level >= 4 ? 24 : 16;
+  return `<svg class="rate" viewBox="0 0 ${w} 16" width="${(size * w) / 16}" height="${size}" aria-label="${RATINGS[level]}">${body}</svg>`;
+}
 const h = (html) => {
   const t = document.createElement('template');
   t.innerHTML = html.trim();
@@ -157,7 +175,7 @@ export class UI {
     }
     el.classList.remove('fade', 'hidden');
     if (def) {
-      $('.ld-course', el).textContent = def.name;
+      $('.ld-course', el).innerHTML = `${ratingIcon(def.difficulty || 1, 22)}<span>${def.name}</span>`;
       $('.ld-when', el).textContent = `${def.time}  ·  ${def.length} m`;
     }
     $('.ld-bar i', el).style.width = `${Math.round(p * 100)}%`;
@@ -263,7 +281,7 @@ export class UI {
         <button class="course">
           <span class="idx num">${pad2(i + 1)}</span>
           <span class="nm">${c.name}</span>
-          <span class="dif">${[1, 2, 3].map((d) => `<b class="${d <= c.difficulty ? 'on' : ''}"></b>`).join('')}</span>
+          <span class="dif">${ratingIcon(c.difficulty, 13)}</span>
           <span class="bst num">${medalDot(medalFor(c, best))}${best ? fmt(best) : '—'}</span>
         </button>`);
       row.addEventListener('click', () => {
@@ -296,7 +314,7 @@ export class UI {
     const best = (this.bests && this.bests[d.id]) || 0;
     const card = $('.t-card', el);
     $('.c-idx', card).textContent = `Course ${pad2(i + 1)} / ${pad2(COURSES.length)}`;
-    $('.c-diff', card).innerHTML = `<span class="dlabel">${['', 'Easy', 'Medium', 'Hard'][d.difficulty]}</span>${[1, 2, 3].map((k) => `<b class="${k <= d.difficulty ? 'on' : ''}"></b>`).join('')}`;
+    $('.c-diff', card).innerHTML = `${ratingIcon(d.difficulty, 16)}<span class="dlabel">${RATINGS[d.difficulty]}</span>`;
     $('.c-name', card).textContent = d.name;
     $('.c-when', card).textContent = d.time;
     $('.c-sub', card).textContent = d.sub;
@@ -362,7 +380,7 @@ export class UI {
       `
         <div class="p-head"><span class="kicker">Settings</span><h2>Ride setup</h2></div>
         <div class="rows"></div>
-        <div class="note">Graphics changes rebuild the mountain, which takes a moment. Best scores and settings are kept on this device.</div>
+        <div class="note">Sky, weather and graphics changes rebuild the mountain, which takes a moment. Best scores and settings are kept on this device.</div>
         <div class="actions"><button class="btn primary" data-a="close"><span>Done</span>${prompt('Esc', 'b')}</button></div>`
     );
     const rows = $('.rows', el);
@@ -395,6 +413,30 @@ export class UI {
       };
       items.push({ el: r, left: () => step(-1), right: () => step(1) });
     };
+    // a choice from a long list: arrows either side of the current name
+    const cycle = (label, key, opts, hint = '') => {
+      const r = h(`<div class="row"><div class="k">${label}${hint ? `<small>${hint}</small>` : ''}</div><div><div class="cyc"><button class="cb" data-d="-1" aria-label="Previous">&#8249;</button><span class="cv"></span><button class="cb" data-d="1" aria-label="Next">&#8250;</button></div></div></div>`);
+      const paint = () => {
+        const o = opts.find((x) => x[0] === s[key]) || opts[0];
+        $('.cv', r).textContent = o[1];
+      };
+      const step = (d) => {
+        let i = opts.findIndex((o) => o[0] === s[key]);
+        if (i < 0) i = 0;
+        i = (i + d + opts.length) % opts.length;
+        s[key] = opts[i][0];
+        paint();
+        onChange(key, s[key]);
+        this.audio.tick();
+      };
+      r.querySelectorAll('.cb').forEach((b) => b.addEventListener('click', () => step(+b.dataset.d)));
+      paint();
+      rows.appendChild(r);
+      items.push({ el: r, left: () => step(-1), right: () => step(1) });
+    };
+    section('Sky and weather');
+    cycle('Sky', 'sky', SKIES.map((k) => [k.id, k.name]), 'Light and time of day');
+    cycle('Weather', 'weather', WEATHER.map((k) => [k.id, k.name]), 'Clear skies or falling snow');
     section('Graphics');
     seg('Quality', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'High and Ultra add contact shading');
     seg('Frame counter', 'fps', [[false, 'Off'], [true, 'On']]);
