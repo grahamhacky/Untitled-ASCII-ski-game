@@ -42,7 +42,7 @@ function tileNoise(size, seed, octaves, persistence = 0.5, first = 0) {
   return out;
 }
 
-function heightToNormalTexture(h, size, strength, extra) {
+export function heightToNormalTexture(h, size, strength, extra) {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -91,6 +91,35 @@ export function snowNormal() {
   return snowNormalTex;
 }
 
+// cloth: quilted baffles for a puffy jacket, a diagonal twill for shell pants
+const fabricTex = {};
+export function fabricNormal(kind) {
+  if (fabricTex[kind]) return fabricTex[kind];
+  const size = 256;
+  const h = new Float32Array(size * size);
+  const grain = tileNoise(size, kind === 'quilt' ? 501 : 733, 3, 0.5, 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      let val;
+      if (kind === 'quilt') {
+        // four baffles per tile, stitched lines between them
+        const b = Math.abs(Math.sin(v * Math.PI * 4));
+        val = Math.pow(b, 0.6) * 0.8;
+      } else {
+        // twill: fine diagonal ribs and a seam down the middle of the tile
+        val = Math.sin((u + v) * Math.PI * 2 * 48) * 0.12 + Math.exp(-Math.pow((u - 0.5) * 60, 2)) * -0.4;
+      }
+      // the weave itself
+      val += Math.sin(u * Math.PI * 2 * 96) * Math.sin(v * Math.PI * 2 * 96) * 0.04 + grain[y * size + x] * 0.25;
+      h[y * size + x] = val;
+    }
+  }
+  fabricTex[kind] = heightToNormalTexture(h, size, kind === 'quilt' ? 9 : 14);
+  return fabricTex[kind];
+}
+
 let rockNormalTex = null;
 export function rockNormal() {
   if (rockNormalTex) return rockNormalTex;
@@ -125,21 +154,33 @@ export function makeSnowMaterial(sunDir) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = mat.userData.sunDir;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nattribute float aSoft;\nvarying float vSoft;')
       .replace(
         '#include <fog_vertex>',
-        '#include <fog_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        '#include <fog_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSoft = aSoft;'
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vWPos;
+varying float vSoft;
 uniform vec3 uSunDir;
 float hash13(vec3 p3) {
   p3 = fract(p3 * 0.1031);
   p3 += dot(p3, p3.zyx + 31.32);
   return fract((p3.x + p3.y) * p3.z);
+}
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
 }`
       )
       .replace(
@@ -150,8 +191,42 @@ float hash13(vec3 p3) {
   vec2 uv2 = vWPos.xz * vec2(0.083, 0.071) + vec2(0.37, 0.11);
   uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv2;
   vec3 n2 = texture2D(normalMap, uv2).xyz * 2.0 - 1.0;
-  n2.xy *= normalScale * 0.7;
+  // powder carries broader, wind-shaped relief than the groomed piste
+  n2.xy *= normalScale * mix(0.7, 1.9, vSoft);
   normal = normalize(normal + tbn * vec3(n2.xy, 0.0));
+
+  // work in world space for the procedural relief below
+  vec3 wn = inverseTransformDirection(normal, viewMatrix);
+  float groomed = 1.0 - smoothstep(0.15, 0.6, vSoft);
+  // groomer corduroy: fine ridges down the fall line, faded out before they
+  // alias in the distance
+  float period = 0.055;
+  float ph = vWPos.x / period + vnoise(vWPos.xz * vec2(0.6, 0.05)) * 3.0;
+  float aa = fwidth(ph);
+  // ridges are a little uneven in height and soften where skiers have worn them
+  float worn = smoothstep(0.35, 0.8, vnoise(vWPos.xz * vec2(0.25, 0.08)));
+  float cord = cos(ph * 6.2831853) * (1.0 - smoothstep(0.15, 0.45, aa)) * (0.6 + 0.4 * vnoise(vWPos.xz * vec2(3.0, 0.4))) * (1.0 - worn * 0.75);
+  // the seam between two groomer passes every ~4.6 m
+  float lane = vWPos.x / 4.6 + vnoise(vec2(vWPos.z * 0.01, 3.1)) * 0.6;
+  float seam = exp(-pow(fract(lane) - 0.5, 2.0) * 260.0);
+  float seamFade = 1.0 - smoothstep(0.02, 0.2, fwidth(lane));
+  wn.x += (cord * 0.085 + seam * seamFade * 0.06 * sign(fract(lane) - 0.5)) * groomed;
+  // soft wind ripples on the powder, oriented across the slope
+  float rip = vnoise(vec2(vWPos.x * 0.35, vWPos.z * 1.6)) + vnoise(vec2(vWPos.x * 0.9, vWPos.z * 3.4)) * 0.5;
+  float ripD = vnoise(vec2(vWPos.x * 0.35, (vWPos.z + 0.08) * 1.6)) + vnoise(vec2(vWPos.x * 0.9, (vWPos.z + 0.08) * 3.4)) * 0.5;
+  wn.z += (ripD - rip) * 1.6 * vSoft * (1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vWPos)));
+  normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
+}`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  // large, soft variations in brightness: wind-packed, older and fresher snow
+  float m = vnoise(vWPos.xz * 0.045) * 0.6 + vnoise(vWPos.xz * 0.17) * 0.4;
+  diffuseColor.rgb *= mix(0.94, 1.02, m);
+  // groomed snow is a touch denser and greyer than fresh powder
+  diffuseColor.rgb *= mix(0.97, 1.0, vSoft);
 }`
       )
       .replace(
@@ -164,14 +239,15 @@ float hash13(vec3 p3) {
   vec3 cell = floor(vWPos * 26.0);
   float r = hash13(cell);
   float r2 = hash13(cell + floor(V * 14.0) + 17.0);
-  float spark = step(0.9965, r) * step(0.55, r2);
+  float spark = step(0.9955, r) * step(0.5, r2);
+  vec3 tint = mix(vec3(1.0, 0.98, 0.94), vec3(0.8, 0.9, 1.0) + 0.2 * vec3(hash13(cell + 3.0), hash13(cell + 5.0), 1.0), step(0.7, r2));
   vec3 wN = inverseTransformDirection(normal, viewMatrix);
   float sunlit = clamp(dot(wN, uSunDir), 0.0, 1.0);
   float fade = 1.0 - smoothstep(6.0, 46.0, dist);
-  totalEmissiveRadiance += vec3(1.0, 0.98, 0.94) * spark * sunlit * fade * 22.0;
+  totalEmissiveRadiance += tint * spark * sunlit * fade * 22.0;
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'senje-snow-v2';
+  mat.customProgramCacheKey = () => 'senje-snow-v3';
   return mat;
 }

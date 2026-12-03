@@ -116,6 +116,7 @@ export class TerrainBuilder {
     const nor = new Float32Array(or * nc * 3);
     const col = new Float32Array(or * nc * 3);
     const uv = new Float32Array(or * nc * 2);
+    const soft = new Float32Array(or * nc);
     const tmp = [0, 0, 0];
     const at = (i, j, o) => P[(i * nc + j) * 3 + o];
     for (let i = 1; i < nr - 1; i++) {
@@ -157,6 +158,7 @@ export class TerrainBuilder {
         nor[o + 1] = ny;
         nor[o + 2] = nz;
         shade(c, x, z, rows[i], cols[j], ny, cav, tmp);
+        soft[(i - 1) * nc + j] = c.softness(x, z);
         col[o] = tmp[0];
         col[o + 1] = tmp[1];
         col[o + 2] = tmp[2];
@@ -187,6 +189,7 @@ export class TerrainBuilder {
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aSoft', new THREE.BufferAttribute(soft, 1));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     geo.computeBoundingBox();

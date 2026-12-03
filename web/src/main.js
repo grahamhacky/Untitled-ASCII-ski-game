@@ -15,19 +15,19 @@ import { Effects } from './fx.js';
 import { ChaseCam } from './camera.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { UI } from './ui.js';
+import { UI, pb } from './ui.js';
 import { clamp } from './util.js';
 
 const QUALITY = {
-  low: { pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
-  medium: { pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
-  high: { pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
-  ultra: { pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
+  low: { ao: 0, pr: 0.75, shadowMap: 1024, shadowSize: 26, terrainRes: 0.95, treeTiers: 5, treeKeep: 0.45, particles: 1500, tracks: 3000, snowflakes: 2500, bloom: false, msaa: 0 },
+  medium: { ao: 0, pr: 1, shadowMap: 2048, shadowSize: 30, terrainRes: 0.72, treeTiers: 6, treeKeep: 0.7, particles: 2600, tracks: 5000, snowflakes: 4000, bloom: true, msaa: 4 },
+  high: { ao: 1, pr: 1.5, shadowMap: 4096, shadowSize: 34, terrainRes: 0.55, treeTiers: 7, treeKeep: 1, particles: 4000, tracks: 8000, snowflakes: 6000, bloom: true, msaa: 4 },
+  ultra: { ao: 2, pr: 2, shadowMap: 4096, shadowSize: 30, terrainRes: 0.42, treeTiers: 8, treeKeep: 1, particles: 6000, tracks: 12000, snowflakes: 9000, bloom: true, msaa: 8 },
 };
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
 
-const defaults = { quality: 'high', outfit: 0, camera: 1, invert: false, fps: false, volume: 0.8 };
+const defaults = { quality: 'high', outfit: 0, camera: 1, invert: false, fps: false, volume: 0.8, rumble: true };
 
 function loadSave() {
   try {
@@ -58,6 +58,13 @@ class Game {
     this.audio = new Audio();
     this.audio.volume = this.settings.volume;
     this.ui = new UI(this.audio);
+    this.input.rumbleOn = this.settings.rumble;
+    this.input.onDevice = (pad, style) => this.ui.setDevice(pad, style);
+    this.input.onConnect = (on, name) => {
+      this.setNotice(on ? `${name} connected` : `${name} disconnected`, 3);
+      if (on) this.input.rumble(0.3, 0.5, 160);
+    };
+    this.railBuzz = 0;
     this.state = 'loading';
     this.courseIndex = 0;
     this.time = 0;
@@ -271,6 +278,10 @@ class Game {
       (key, v) => {
         if (key === 'volume') this.audio.setVolume(v);
         if (key === 'invert') this.input.invertFlip = v;
+        if (key === 'rumble') {
+          this.input.rumbleOn = v;
+          if (v) this.input.rumble(0.4, 0.6, 180);
+        }
         if (key === 'camera' && this.chase) this.chase.distance = v;
         if (key === 'outfit' && this.rider) this.rider.setOutfit(v);
         this.persist();
@@ -380,6 +391,15 @@ class Game {
     }
     if (this.state === 'ride' && nav.pause) this.pause();
     if (this.state === 'ride' && nav.restart) this.startRun();
+    if ((this.state === 'ride' || this.state === 'countdown') && nav.camera && this.chase) {
+      const opts = [[0.85, 'Close'], [1, 'Normal'], [1.25, 'Wide']];
+      const at = opts.findIndex(([v]) => v === this.settings.camera);
+      const [v, name] = opts[(at + 1) % opts.length];
+      this.settings.camera = v;
+      this.chase.distance = v;
+      this.persist();
+      this.setNotice(`Camera: ${name}`, 1.6);
+    }
 
     // shared per-frame work
     if (this.state !== 'paused') {
@@ -419,7 +439,17 @@ class Game {
     sk.step(i, dt);
     for (const e of sk.events) this.onEvent(e);
     sk.events.length = 0;
+    // a steady buzz through the skis while grinding, stronger off balance
+    if (sk.mode === 'rail') {
+      this.railBuzz -= dt;
+      if (this.railBuzz <= 0) {
+        this.railBuzz = 0.1;
+        const off = Math.abs(sk.rail ? sk.rail.bal : 0);
+        this.input.rumble(0.04 + off * 0.3, 0.2 + off * 0.3, 120);
+      }
+    } else this.railBuzz = 0;
     this.rider.update(sk, i, dt, this.time);
+    this.chase.lookIn = this.state === 'ride' ? this.input.look : { x: 0, y: 0 };
     this.chase.update(dt, sk, this.rider, this.time);
     if (this.state === 'ride' && sk.s >= this.course.finishS && sk.mode !== 'crash') this.finish();
   }
@@ -429,25 +459,34 @@ class Game {
     this.scorer.onEvent(e);
     switch (e.type) {
       case 'takeoff':
-        if (e.popped) this.audio.pop();
+        if (e.popped) {
+          this.audio.pop();
+          this.input.rumble(0, 0.35, 70);
+        }
         break;
       case 'land':
         if (e.crash) break;
         this.audio.thump(e.impact);
+        {
+          const k = clamp(e.impact / 14, 0, 1);
+          this.input.rumble(0.2 + k * 0.7, 0.35 + k * 0.5, 90 + k * 160);
+        }
         this.fx.onLand(sk, this.rider, e.impact);
         this.chase.shake = Math.max(this.chase.shake, clamp(e.impact / 13, 0, 0.9));
         if (e.quality === 'perfect' && e.air.time > 0.6) this.audio.chime(true);
         break;
       case 'railOn':
         this.audio.railOn(e.kind);
+        this.input.rumble(0.35, 0.6, 90);
         this.fx.burst(sk.pos, 8, 1, 1, 0.08, false);
         break;
       case 'crash':
         this.audio.crash();
+        this.input.rumble(1, 1, 480);
         this.fx.onCrash(sk);
         this.chase.shake = 1;
         this.flash = 0.25;
-        if (this.scorer.banner) this.scorer.banner.hint = 'Space to ride on';
+        if (this.scorer.banner) this.scorer.banner.hint = this.input.usingPad ? `${pb('a')} to ride on` : 'Space to ride on';
         break;
       case 'respawn':
         this.fx.tracks.cut(0);

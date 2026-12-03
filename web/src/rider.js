@@ -9,7 +9,9 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, damp, wrapPI } from './util.js';
+import { fabricNormal } from './snow.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -346,17 +348,27 @@ export class Rider {
   buildMeshes(oi) {
     const o = OUTFITS[oi % OUTFITS.length];
     this.outfit = o;
-    const fabric = (color, rough = 0.82) =>
-      new THREE.MeshPhysicalMaterial({ color, roughness: rough, metalness: 0, sheen: 0.35, sheenRoughness: 0.8, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.2) });
+    const fabric = (color, rough = 0.82, kind = 'twill', rep = [4, 4], strength = 0.5) => {
+      const tex = fabricNormal(kind).clone();
+      tex.repeat.set(rep[0], rep[1]);
+      tex.needsUpdate = true;
+      return new THREE.MeshPhysicalMaterial({
+        color, roughness: rough, metalness: 0,
+        sheen: 0.45, sheenRoughness: 0.7, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.25),
+        normalMap: tex, normalScale: new THREE.Vector2(strength, strength),
+      });
+    };
     const M = {
-      jacket: fabric(o.jacket),
-      jacket2: fabric(o.jacket2),
-      pants: fabric(o.pants, 0.88),
+      jacket: fabric(o.jacket, 0.62, 'quilt', [3, 2], 0.9),
+      jacket2: fabric(o.jacket2, 0.66, 'quilt', [3, 1], 0.8),
+      pants: fabric(o.pants, 0.86, 'twill', [2, 2], 0.6),
+      pole: new THREE.MeshStandardMaterial({ color: 0x9ea3aa, metalness: 1, roughness: 0.28 }),
+      grip: new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.7 }),
       glove: new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.55 }),
       helmet: new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.5 }),
       lens: new THREE.MeshPhysicalMaterial({ color: o.lens, metalness: 1, roughness: 0.06, envMapIntensity: 1.6 }),
       frame: new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.5 }),
-      gaiter: fabric(0x2c2f35, 0.9),
+      gaiter: fabric(0x2c2f35, 0.9, 'twill', [3, 1], 0.4),
       boot: new THREE.MeshPhysicalMaterial({ color: 0x2a2d32, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
       buckle: new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1, roughness: 0.3 }),
       ski: new THREE.MeshStandardMaterial({ map: skiTexture(o.accent), roughness: 0.38, metalness: 0.1 }),
@@ -450,6 +462,27 @@ export class Rider {
       this.group.add(g);
       return g;
     });
+    // poles hang from the wrist straps: grip, shaft, basket, tip
+    const poleGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.0085, 0.0085, 1.08, 10).translate(0, -0.62, 0),
+      new THREE.CylinderGeometry(0.004, 0.0085, 0.05, 8).translate(0, -1.18, 0),
+    ]);
+    const gripGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.017, 0.014, 0.15, 14).translate(0, -0.07, 0),
+      new THREE.SphereGeometry(0.019, 12, 8).scale(1, 0.6, 1),
+    ]);
+    const basketGeo = new THREE.CylinderGeometry(0.045, 0.03, 0.012, 16).translate(0, -1.08, 0);
+    this.poles = [0, 1].map(() => {
+      const g = new THREE.Group();
+      const shaft = new THREE.Mesh(poleGeo, M.pole);
+      const grip = new THREE.Mesh(gripGeo, M.grip);
+      const basket = new THREE.Mesh(basketGeo, M.grip);
+      shaft.castShadow = grip.castShadow = basket.castShadow = true;
+      g.add(shaft, grip, basket);
+      g.matrixAutoUpdate = false;
+      this.group.add(g);
+      return g;
+    });
     const ski = skiGeometry();
     const binding = new RoundedBoxGeometry(0.085, 0.035, 0.42, 2, 0.012);
     binding.translate(0, 0.032, 0.0);
@@ -471,6 +504,7 @@ export class Rider {
     for (const p of this.parts) this.group.remove(p.mesh);
     for (const b of this.boots) this.group.remove(b);
     for (const s of this.skis) this.group.remove(s);
+    for (const p of this.poles) this.group.remove(p);
     this.buildMeshes(i);
   }
 
@@ -489,6 +523,7 @@ export class Rider {
       sk.pos.y = this.ragdoll.pelvis.y - 0.9;
       sk.pos.z = this.ragdoll.pelvis.z;
       this.placeParts();
+      this.placePoles(null);
       this.placeLooseSkis();
       return;
     }
@@ -571,7 +606,42 @@ export class Rider {
 
     for (let i = 0; i < NJ; i++) this.world[i].copy(this.local[i]).applyMatrix4(M);
     this.placeParts();
+    this.placePoles(q);
     this.placeSkis();
+  }
+
+  // each pole hangs from its hand: in the body frame it trails down and back,
+  // in a crash it swings from the strap and never sinks into the snow
+  placePoles(q) {
+    const W = this.world;
+    const S = this.s;
+    for (let i = 0; i < 2; i++) {
+      const hand = W[i === 0 ? J.haL : J.haR];
+      const elbow = W[i === 0 ? J.elL : J.elR];
+      const side = i === 0 ? 1 : -1;
+      const fore = hand.clone().sub(elbow).normalize();
+      let dir;
+      if (q) {
+        // tucked tight in the air and on rails, planted further back when riding
+        const back = lerp(0.5, 0.95, Math.max(S.air, S.tuck));
+        dir = new THREE.Vector3(side * 0.12, -1, -back).normalize().applyQuaternion(q);
+        dir.addScaledVector(fore, 0.25).normalize();
+      } else {
+        dir = fore.multiplyScalar(0.6).add(new THREE.Vector3(0, -1, 0)).normalize();
+      }
+      const top = hand.clone().addScaledVector(fore.lengthSq() > 0 ? hand.clone().sub(elbow).normalize() : dir, 0.06);
+      // keep the tip above the snow
+      const tip = top.clone().addScaledVector(dir, 1.2);
+      const gh = this.course.H(tip.x, tip.z) + 0.02;
+      if (tip.y < gh) {
+        tip.y = gh;
+        dir.copy(tip).sub(top).normalize();
+      }
+      const m = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir));
+      m.setPosition(top);
+      this.poles[i].matrix.copy(m);
+      this.poles[i].matrixWorldNeedsUpdate = true;
+    }
   }
 
   solvePose(sk, time) {

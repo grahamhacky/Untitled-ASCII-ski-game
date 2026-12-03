@@ -12,6 +12,18 @@ const h = (html) => {
   return t.content.firstElementChild;
 };
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
+
+// controller button labels per family, keyed by the standard-mapping role
+const PAD_LABELS = {
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', select: 'View', ls: 'L', rs: 'R', r3: 'R3' },
+  ps: { a: '\u2715', b: '\u25CB', x: '\u25A1', y: '\u25B3', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', select: 'Create', ls: 'L', rs: 'R', r3: 'R3' },
+  nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', select: '\u2212', ls: 'L', rs: 'R', r3: 'R3' },
+};
+let padStyle = 'xbox';
+const FACE = new Set(['a', 'b', 'x', 'y']);
+// a controller button chip; its label follows the connected controller
+export const pb = (role) => `<span class="pb${FACE.has(role) ? ' face f-' + role : ''}${role === 'ls' || role === 'rs' ? ' stick' : ''}" data-b="${role}">${PAD_LABELS[padStyle][role]}</span>`;
+const kb = (k) => `<span class="kbd">${k}</span>`;
 const fmtTime = (t) => {
   const m = Math.floor(t / 60);
   const s = t - m * 60;
@@ -25,6 +37,14 @@ export class UI {
     this.focus = null; // {items, index}
     this.views = [];
     this.buildHud();
+  }
+
+  // show controller or keyboard prompts everywhere, with the right labels
+  setDevice(pad, style) {
+    padStyle = PAD_LABELS[style] ? style : 'xbox';
+    document.body.classList.toggle('pad', !!pad);
+    document.body.dataset.pad = padStyle;
+    for (const e of document.querySelectorAll('.pb[data-b]')) e.textContent = PAD_LABELS[padStyle][e.dataset.b];
   }
 
   // --- loading ---------------------------------------------------------------
@@ -109,7 +129,8 @@ export class UI {
             <button class="btn" data-a="settings">Settings</button>
             <button class="btn" data-a="controls">Controls</button>
           </div>
-          <div class="hint-line"><kbd>↑</kbd><kbd>↓</kbd> choose a course &nbsp; <kbd>Enter</kbd> drop in</div>
+          <div class="hint-line k-only"><kbd>↑</kbd><kbd>↓</kbd> choose a course &nbsp; <kbd>Enter</kbd> drop in</div>
+          <div class="hint-line p-only">${pb('ls')} choose a course &nbsp; ${pb('a')} select &nbsp; ${pb('b')} back</div>
         </div>
         <div></div>
       </div>`);
@@ -235,6 +256,7 @@ export class UI {
     }
     seg('Camera', 'camera', [[0.85, 'Close'], [1, 'Normal'], [1.25, 'Wide']]);
     seg('Flip controls', 'invert', [[false, 'S = Backflip'], [true, 'W = Backflip']]);
+    seg('Controller rumble', 'rumble', [[true, 'On'], [false, 'Off']]);
     seg('Frame counter', 'fps', [[false, 'Off'], [true, 'On']]);
     {
       const r = h(`<div class="row"><div class="k">Volume</div><div><input type="range" min="0" max="1" step="0.05"></div></div>`);
@@ -278,21 +300,23 @@ export class UI {
   }
 
   controls(onClose) {
-    const pad = (k) => `<span class="kbd">${k}</span>`;
+    const pad = kb;
     const rows = [
-      ['Steer / spin', `${pad('A')} ${pad('D')}`, 'Left stick'],
-      ['Tuck / frontflip', `${pad('W')}`, 'Stick up'],
-      ['Brake / backflip', `${pad('S')}`, 'Stick down'],
-      ['Crouch and pop', `hold ${pad('Space')}`, 'A / Cross'],
-      ['Pre-wind a spin', `${pad('Space')} + ${pad('A')}/${pad('D')}`, ''],
-      [`${GRABS[0]} grab`, `${pad('J')} or ${pad('Shift')}`, 'X / Square'],
-      [`${GRABS[1]} grab`, pad('K'), 'Y / Triangle'],
-      [`${GRABS[2]} grab`, pad('L'), 'B / Circle'],
-      [`${GRABS[3]} grab`, pad('I'), 'LB / LT'],
-      [`${GRABS[4]}`, pad('U'), 'RB / RT'],
-      ['Balance on rails', `${pad('A')} ${pad('D')}`, 'Left stick'],
-      ['Restart run', pad('R'), 'Select'],
-      ['Pause', pad('Esc'), 'Start'],
+      ['Steer / spin', `${pad('A')} ${pad('D')}`, `${pb('ls')} left / right`],
+      ['Tuck / frontflip', `${pad('W')}`, `${pb('ls')} up`],
+      ['Brake / backflip', `${pad('S')}`, `${pb('ls')} down`],
+      ['Crouch and pop', `hold ${pad('Space')}`, `hold ${pb('a')}`],
+      ['Pre-wind a spin', `${pad('Space')} + ${pad('A')}/${pad('D')}`, `${pb('a')} + ${pb('ls')}`],
+      [`${GRABS[0]} grab`, `${pad('J')} or ${pad('Shift')}`, pb('x')],
+      [`${GRABS[1]} grab`, pad('K'), pb('y')],
+      [`${GRABS[2]} grab`, pad('L'), pb('b')],
+      [`${GRABS[3]} grab`, pad('I'), `${pb('lb')} or ${pb('lt')}`],
+      [`${GRABS[4]}`, pad('U'), `${pb('rb')} or ${pb('rt')}`],
+      ['Balance on rails', `${pad('A')} ${pad('D')}`, `${pb('ls')} left / right`],
+      ['Look around', '', `${pb('rs')}`],
+      ['Change camera', pad('C'), pb('r3')],
+      ['Restart run', pad('R'), pb('select')],
+      ['Pause', pad('Esc'), pb('start')],
       ['Fullscreen', pad('F'), ''],
     ];
     const el = h(`
@@ -300,9 +324,9 @@ export class UI {
         <div class="label">Controls</div>
         <h2>How to ride</h2>
         <div class="controls-grid">${rows
-          .map(([a, k]) => `<div class="ctl"><span>${a}</span><span class="keys">${k}</span></div>`)
+          .map(([a, k, p]) => `<div class="ctl"><span>${a}</span><span class="keys">${k ? `<span class="k-only">${k}</span>` : ''}${p ? `<span class="p-only">${p}</span>` : '<span class="p-only dim">keyboard</span>'}</span></div>`)
           .join('')}</div>
-        <div class="note">Hold Space to load up and release at the lip for more height. Spins and flips keep their momentum: let go early to settle the rotation before you land, and release any grab first. Land with your skis pointing along your direction of travel, forwards or switch. On a rail, keep the needle in the middle with A and D. Tricks you link without stopping build a combo multiplier; a crash loses the combo.</div>
+        <div class="note"><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span> to load up and release at the lip for more height. Spins and flips keep their momentum: let go early to settle the rotation before you land, and release any grab first. Land with your skis pointing along your direction of travel, forwards or switch. On a rail, keep the needle in the middle with <span class="k-only">A and D</span><span class="p-only">the left stick</span>. Tricks you link without stopping build a combo multiplier; a crash loses the combo.</div>
         <div class="actions"><button class="btn primary" data-a="close">Got it</button></div>
       </div></div>`);
     const close = () => {
@@ -404,8 +428,10 @@ export class UI {
         <div class="tr"><div class="label">Score</div><div class="score num">0</div><div class="best num"></div></div>
         <div class="bl"><div><span class="spd num">0</span><span class="unit">KM/H</span></div><div class="sub num"></div></div>
         <div class="br">
-          <div><span class="kbd">Space</span> hold to pop &nbsp; <span class="kbd">A</span><span class="kbd">D</span> spin &nbsp; <span class="kbd">W</span><span class="kbd">S</span> flip</div>
-          <div><span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span><span class="kbd">I</span><span class="kbd">U</span> grabs &nbsp; <span class="kbd">Esc</span> pause</div>
+          <div class="k-only"><span class="kbd">Space</span> hold to pop &nbsp; <span class="kbd">A</span><span class="kbd">D</span> spin &nbsp; <span class="kbd">W</span><span class="kbd">S</span> flip</div>
+          <div class="k-only"><span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span><span class="kbd">I</span><span class="kbd">U</span> grabs &nbsp; <span class="kbd">C</span> camera &nbsp; <span class="kbd">Esc</span> pause</div>
+          <div class="p-only">${pb('a')} hold to pop &nbsp; ${pb('ls')} spin and flip &nbsp; ${pb('rs')} look</div>
+          <div class="p-only">${pb('x')}${pb('y')}${pb('b')}${pb('lb')}${pb('rb')} grabs &nbsp; ${pb('r3')} camera &nbsp; ${pb('start')} pause</div>
         </div>
         <div class="combo"><div class="pts num"></div><div class="timer"><i></i></div><div class="feed"></div><div class="live"></div></div>
         <div class="banner"></div>

@@ -8,6 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 
 const GradeShader = {
   uniforms: {
@@ -54,6 +55,20 @@ export class Post {
     this.composer = new EffectComposer(renderer, rt);
     this.render = new RenderPass(scene, camera);
     this.composer.addPass(this.render);
+    // ground-truth ambient occlusion: contact shading where the rider, trees,
+    // rails and features meet the snow. Half resolution on high, full on ultra.
+    this.ao = null;
+    if (quality.ao) {
+      const ao = new GTAOPass(scene, camera, size.x, size.y);
+      ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, distanceFallOff: 1.0, samples: quality.ao > 1 ? 16 : 12 });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      ao.blendIntensity = 0.9;
+      const half = quality.ao > 1 ? 1 : 0.5;
+      const setSize = ao.setSize.bind(ao);
+      ao.setSize = (w, h) => setSize(Math.max(2, Math.round(w * half)), Math.max(2, Math.round(h * half)));
+      this.ao = ao;
+      this.composer.addPass(ao);
+    }
     this.bloom = null;
     if (quality.bloom) {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.28, 0.5, 16);

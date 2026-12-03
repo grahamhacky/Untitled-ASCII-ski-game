@@ -17,6 +17,10 @@ export class ChaseCam {
     this.orbit = 0;
     this.fov = 58;
     this.lift = 0;
+    // right-stick look: the input set each frame, and the smoothed offsets
+    this.lookIn = { x: 0, y: 0 };
+    this.lookYaw = 0;
+    this.lookPitch = 0;
   }
 
   snap(target, dir) {
@@ -38,21 +42,27 @@ export class ChaseCam {
       this.dir.lerp(v, k(sk.mode === 'air' ? 1.4 : 3.2)).normalize();
     }
     const speed = sk.speed;
-    let dist = (5.0 + clamp(speed, 0, 25) * 0.07) * this.distance;
-    let height = 1.75 + clamp(speed, 0, 25) * 0.025;
+    let dist = (3.9 + clamp(speed, 0, 25) * 0.06) * this.distance;
+    let height = 1.45 + clamp(speed, 0, 25) * 0.02;
     if (sk.mode === 'air') {
-      dist += 0.8;
-      height += 0.5;
+      dist += 0.9;
+      height += 0.45;
     }
     if (crashed) {
-      dist = 6.5;
-      height = 2.6;
+      dist = 5.2;
+      height = 2.1;
     }
+    // right-stick look swings the camera around the rider and springs back
+    this.lookYaw = lerp(this.lookYaw, -this.lookIn.x * 2.2, k(6));
+    this.lookPitch = lerp(this.lookPitch, this.lookIn.y * 0.9, k(6));
+    const ca = Math.cos(this.lookYaw);
+    const sa = Math.sin(this.lookYaw);
+    const back = new THREE.Vector3(-this.dir.x * ca + this.dir.z * sa, 0, -this.dir.z * ca - this.dir.x * sa);
     // the camera sits behind and above, but never inside the snow
-    const want = target.clone().addScaledVector(this.dir, -dist);
-    want.y += height;
+    const want = target.clone().addScaledVector(back, dist);
+    want.y += height + this.lookPitch * dist * 0.6;
     // vertical lag makes jumps feel big; tighter horizontally
-    const hk = k(crashed ? 2.5 : 7);
+    const hk = k(crashed ? 2.5 : 7 + Math.abs(this.lookIn.x) * 4);
     const vk = k(sk.mode === 'air' ? 2.2 : 6);
     this.pos.x = lerp(this.pos.x, want.x, hk);
     this.pos.z = lerp(this.pos.z, want.z, hk);

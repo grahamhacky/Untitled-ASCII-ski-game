@@ -189,3 +189,27 @@ input[type='range'] { width: 100%; accent-color: var(--ink); }
   .row { grid-template-columns: 1fr; gap: 8px; }
   .br { display: none; }
 }
+
+/* --- controller prompts --------------------------------------------------- */
+/* keyboard prompts by default; the body gets .pad while a controller is in use */
+.p-only { display: none; }
+body.pad .p-only { display: initial; }
+body.pad .k-only { display: none; }
+body.pad div.p-only, body.pad .br > .p-only { display: block; }
+.pb {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin: 0 2px;
+  border-radius: 10px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.28);
+  font: 700 10px/1 var(--font); letter-spacing: 0.02em; color: var(--ink); vertical-align: middle; line-height: 1;
+}
+.pb.face { width: 20px; padding: 0; border-radius: 50%; font-size: 11px; }
+.pb.stick { width: 20px; padding: 0; border-radius: 50%; background: transparent; border-width: 2px; }
+/* face buttons in their family's colours */
+body[data-pad='xbox'] .pb.f-a { color: #6fdc6f; }
+body[data-pad='xbox'] .pb.f-b { color: #ff6a5e; }
+body[data-pad='xbox'] .pb.f-x { color: #5fa8ff; }
+body[data-pad='xbox'] .pb.f-y { color: #ffd34d; }
+body[data-pad='ps'] .pb.f-a { color: #8fb4ff; }
+body[data-pad='ps'] .pb.f-b { color: #ff7a8a; }
+body[data-pad='ps'] .pb.f-x { color: #f0a3e8; }
+body[data-pad='ps'] .pb.f-y { color: #6fe0c0; }
+.keys .dim { color: var(--ink-3); font-size: 12px; }
