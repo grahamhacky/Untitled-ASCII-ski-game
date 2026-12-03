@@ -89,10 +89,11 @@ export class ChaseCam {
     const z = center.z - Math.cos(a) * r;
     const y = this.course.H(x, z) + 1.25;
     this.pos.set(x, y, z);
-    // aim left of the rider so they sit right of centre, clear of the menu
+    // aim just left of the rider so they sit in the gap between the course
+    // list and the course card
     const toC = new THREE.Vector3(center.x - x, 0, center.z - z).normalize();
     const right = new THREE.Vector3(-toC.z, 0, toC.x);
-    this.look.set(center.x, center.y + 1.6, center.z).addScaledVector(right, -2.6);
+    this.look.set(center.x, center.y + 1.6, center.z).addScaledVector(right, -0.5);
     this.fov = 46;
     this.apply(time);
   }

@@ -136,15 +136,23 @@ class Game {
     this.scene = null;
   }
 
-  async load(index) {
+  // soft: switching course from the select screen, which stays up while the
+  // new mountain is built behind it. A newer load supersedes an older one.
+  async load(index, soft = false) {
+    const token = (this.loadToken = (this.loadToken || 0) + 1);
+    const stale = () => token !== this.loadToken;
+    soft = soft && !!this.ui.titleEl;
+    this.softLoading = soft;
     this.state = 'loading';
-    this.ui.closeViews();
+    if (!soft) this.ui.closeViews();
     this.ui.showHud(false);
-    this.ui.loading(0, 'Shaping the mountain');
+    const def = COURSES[index];
+    const say = (p, stage) => this.ui.loading(p, stage, def, soft);
+    say(0, 'Shaping the mountain');
     await nextFrame();
+    if (stale()) return;
     this.disposeWorld();
     this.courseIndex = index;
-    const def = COURSES[index];
     const q = this.q;
     this.resize();
     const scene = new THREE.Scene();
@@ -152,26 +160,31 @@ class Game {
     const course = new Course(def);
     this.course = course;
     this.atmo = new Atmosphere(this.renderer, scene, def, q);
-    this.ui.loading(0.06, 'Shaping the mountain');
+    say(0.06, 'Shaping the mountain');
     await nextFrame();
+    if (stale()) return;
     const tb = new TerrainBuilder(course, scene, this.atmo.sunDir, q);
     this.terrain = tb;
     let t0 = performance.now();
     while (tb.buildNext()) {
       if (performance.now() - t0 > 30) {
-        this.ui.loading(0.06 + 0.6 * (tb.built / tb.total), 'Shaping the mountain');
+        say(0.06 + 0.6 * (tb.built / tb.total), 'Shaping the mountain');
         await nextFrame();
+        if (stale()) return;
         t0 = performance.now();
       }
     }
-    this.ui.loading(0.68, 'Raising the ridges');
+    say(0.68, 'Raising the ridges');
     await nextFrame();
+    if (stale()) return;
     buildBackdrop(course, scene);
-    this.ui.loading(0.76, 'Planting the forest');
+    say(0.76, 'Planting the forest');
     await nextFrame();
+    if (stale()) return;
     buildProps(course, scene, q);
-    this.ui.loading(0.86, 'Building the park');
+    say(0.86, 'Building the park');
     await nextFrame();
+    if (stale()) return;
     this.park = buildPark(course, scene, q);
     this.rider = new Rider(scene, course, this.settings.outfit);
     this.fx = new Effects(scene, course, this.atmo, q);
@@ -181,8 +194,9 @@ class Game {
     this.chase.distance = this.settings.camera;
     this.post = new Post(this.renderer, scene, this.camera, q);
     this.resize();
-    this.ui.loading(0.95, 'Waxing the skis');
+    say(0.95, 'Waxing the skis');
     await nextFrame();
+    if (stale()) return;
     // compile shaders up front so the first seconds do not stutter
     this.skier.reset(4, 0, 0);
     this.rider.update(this.skier, this.input.read(), 1 / 60, 0);
@@ -192,10 +206,16 @@ class Game {
     } catch {
       /* older drivers: compile lazily */
     }
-    this.ui.loading(1, 'Ready');
+    say(1, 'Ready');
     await nextFrame();
+    if (stale()) return;
     this.ui.loaded();
-    this.toTitle();
+    this.softLoading = false;
+    this.toTitle(soft);
+    if (this.pendingRide) {
+      this.pendingRide = false;
+      this.startRun();
+    }
   }
 
   titleCenter() {
@@ -205,24 +225,46 @@ class Game {
 
   // --- states ---------------------------------------------------------------------
 
-  toTitle() {
+  toTitle(keepUi = false) {
     this.state = 'title';
     this.skier.reset(4, 0, 0);
     this.fx.reset();
     this.ui.showHud(false);
+    if (keepUi && this.ui.titleEl) return;
     this.ui.title(this.courseIndex, this.save.best, {
       select: (i) => this.selectCourse(i),
-      ride: () => this.startRun(),
+      ride: () => {
+        // a course still loading behind the select screen starts when ready
+        if (this.state === 'loading' || this.selTimer) {
+          this.pendingRide = true;
+          if (this.selTimer) {
+            clearTimeout(this.selTimer);
+            this.selTimer = 0;
+            this.load(this.wantCourse, true);
+          }
+          return;
+        }
+        this.startRun();
+      },
       settings: () => this.openSettings(() => {}),
       controls: () => this.ui.controls(() => {}),
     });
   }
 
+  // browsing courses is instant; the mountain is rebuilt once the choice settles
   selectCourse(i) {
-    if (i === this.courseIndex || this.state !== 'title') return;
+    if (!(this.state === 'title' || (this.state === 'loading' && this.softLoading))) return;
+    if (i === this.ui.titleSel) return;
     this.audio.tick();
     this.ui.titleSelect(i);
-    this.load(i);
+    this.wantCourse = i;
+    clearTimeout(this.selTimer);
+    this.selTimer = 0;
+    if (i === this.courseIndex && this.state === 'title') return;
+    this.selTimer = setTimeout(() => {
+      this.selTimer = 0;
+      this.load(i, true);
+    }, 380);
   }
 
   startRun() {
@@ -258,7 +300,7 @@ class Game {
         this.ui.closeViews();
         this.toTitle();
       },
-    });
+    }, this);
   }
 
   pauseMenuAgain() {
@@ -318,7 +360,7 @@ class Game {
     }
     this.ui.showHud(false);
     this.ui.results(
-      { score, prevBest, newBest, stats: this.scorer.stats, topSpeed: this.skier.maxSpeed, time: this.runTime, course: this.course.def.name },
+      { score, prevBest, newBest, stats: this.scorer.stats, topSpeed: this.skier.maxSpeed, time: this.runTime, course: this.course.def.name, def: this.course.def },
       {
         again: () => this.startRun(),
         next: () => {
@@ -346,7 +388,14 @@ class Game {
     this.last = now;
     const dt = clamp(real, 0, 1 / 20);
     if (real > 0) this.fps = this.fps * 0.95 + (1 / Math.max(real, 1e-3)) * 0.05;
-    if (this.state === 'loading' || !this.scene) return;
+    if (this.state === 'loading' || !this.scene) {
+      // the select screen keeps working while a course builds behind it
+      if (this.softLoading && this.ui.titleEl) {
+        this.ui.titleNav(this.input.read().nav);
+        this.input.endFrame();
+      }
+      return;
+    }
     this.time += dt;
     const inp = this.input.read();
     const nav = inp.nav;

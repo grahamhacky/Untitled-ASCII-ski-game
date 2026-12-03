@@ -11,6 +11,7 @@ import { Noise2, mulberry32, clamp, lerp, sstep, smooth, DEG } from './util.js';
 export const COURSES = [
   {
     id: 'park',
+    medals: [25000, 60000, 110000],
     name: 'Sunrise Park',
     sub: 'Boxes, rails and medium kickers. Learn the lines.',
     difficulty: 1,
@@ -29,6 +30,7 @@ export const COURSES = [
   },
   {
     id: 'pro',
+    medals: [30000, 75000, 140000],
     name: 'Pro Line',
     sub: 'Big tabletops, kinked rails and a final step-down.',
     difficulty: 2,
@@ -47,6 +49,7 @@ export const COURSES = [
   },
   {
     id: 'bc',
+    medals: [20000, 50000, 95000],
     name: 'Pillow Basin',
     sub: 'Natural hits, cliff drops, log jibs and fresh snow.',
     difficulty: 3,
@@ -62,6 +65,63 @@ export const COURSES = [
     halfWidth: 46,
     trees: 1.8,
     style: 'bc',
+  },
+  {
+    id: 'jib',
+    medals: [20000, 50000, 90000],
+    name: 'Jib Garden',
+    sub: 'Four lanes of rails, tubes, handrails and spines in the last light.',
+    difficulty: 1,
+    seed: 5150,
+    length: 1250,
+    slopes: [[0, 8.5], [300, 9], [700, 8.5], [1000, 9.5], [1250, 8]],
+    sun: { elev: 4, azim: -96 },
+    time: 'Dusk',
+    turbidity: 4.5,
+    rayleigh: 3.2,
+    fog: 0.0007,
+    snowfall: 0,
+    halfWidth: 44,
+    trees: 1.1,
+    style: 'jib',
+  },
+  {
+    id: 'slope',
+    medals: [30000, 70000, 130000],
+    name: 'Glacier Slopestyle',
+    sub: 'A contest line: rail section, gap jump, step-down and a spine.',
+    difficulty: 2,
+    seed: 7722,
+    length: 1500,
+    slopes: [[0, 10], [380, 10], [600, 12], [1100, 12.5], [1500, 10]],
+    sun: { elev: 52, azim: -20 },
+    time: 'High noon, 3,200 m',
+    turbidity: 1.6,
+    rayleigh: 0.55,
+    fog: 0.0003,
+    snowfall: 0,
+    halfWidth: 42,
+    trees: 0.35,
+    style: 'slope',
+  },
+  {
+    id: 'bigair',
+    medals: [30000, 70000, 130000],
+    name: 'Big Air',
+    sub: 'Steep in-run, mega kickers and an XXL finale. Go huge.',
+    difficulty: 3,
+    seed: 3141,
+    length: 1150,
+    slopes: [[0, 13], [250, 14], [600, 13.5], [900, 14.5], [1150, 11]],
+    sun: { elev: 24, azim: 48 },
+    time: 'Afternoon',
+    turbidity: 2.6,
+    rayleigh: 1.1,
+    fog: 0.0005,
+    snowfall: 0,
+    halfWidth: 46,
+    trees: 0.7,
+    style: 'bigair',
   },
 ];
 
@@ -114,9 +174,13 @@ function buildJump(o, slope) {
     // deck: parallel to the base slope plus an optional tilt
     const deckSlope = Math.tan((o.deckTilt ?? 0) * DEG);
     const D = o.deck;
-    for (let i = 1; i <= 10; i++) {
-      const t = i / 10;
-      push(u + t * D, p + deckSlope * t * D);
+    // a gap jump has its table dug out between the lip and the knuckle
+    const dig = o.gapDepth ?? 0;
+    const nD = dig ? 24 : 10;
+    for (let i = 1; i <= nD; i++) {
+      const t = i / nD;
+      const trench = dig ? -dig * Math.pow(Math.sin(Math.PI * t), 0.7) : 0;
+      push(u + t * D, p + deckSlope * t * D + trench);
     }
     u += D;
     p += deckSlope * D;
@@ -455,6 +519,21 @@ export class Course {
         }
         break;
       }
+      case 'handrail': { // long and steep, like a stair rail
+        add(0, startH + 1.1);
+        add(len, startH + 1.1 - len * Math.tan(9 * DEG));
+        break;
+      }
+      case 'dkink': { // down, flat, down
+        const a = len * 0.33;
+        const b = len * 0.34;
+        const d = Math.tan((slope + 8) * DEG) - t;
+        add(0, startH + 0.9);
+        add(a, startH + 0.9 - a * d);
+        add(a + b, startH + 0.9 - a * d + b * t);
+        add(len, startH + 0.9 - a * d + b * t - (len - a - b) * d);
+        break;
+      }
       case 'flatdown': {
         const a = len * 0.45;
         const rise = a * t;
@@ -477,6 +556,9 @@ export class Course {
     const R = this.rnd;
     if (st === 'park') this.layoutPark(R);
     else if (st === 'pro') this.layoutPro(R);
+    else if (st === 'jib') this.layoutJib(R);
+    else if (st === 'slope') this.layoutSlope(R);
+    else if (st === 'bigair') this.layoutBigAir(R);
     else this.layoutBackcountry(R);
   }
 
@@ -558,6 +640,97 @@ export class Course {
     }
     // the closer: a step-down gap over the finish flats
     this.addJump(this.finishS - 70, 0, { kind: 'gap', h: 2.4, lip: 24, w: 10, back: 3, size: 'XL', label: 'Step-down' });
+  }
+
+  // four lanes of jibs with small spines between the rows
+  layoutJib(R) {
+    const shapes = [
+      ['rail', 'flat', 9], ['box', 'flat', 10], ['rail', 'down', 11], ['box', 'rainbow', 10],
+      ['rail', 'kink', 13], ['box', 'flatdown', 12], ['rail', 'handrail', 12], ['rail', 'dkink', 14],
+      ['box', 'kink', 12], ['rail', 'rainbow', 11], ['box', 'down', 12], ['rail', 'flatdown', 13],
+    ];
+    const lanes = [-24, -8, 8, 24];
+    const spine = { h: 0.9, lip: 17, deck: 0, lipDrop: 0.05, land: 27, landLen: 7, w: 6, size: 'S', label: 'Spine' };
+    let s = 70;
+    let k = 0;
+    while (s < this.finishS - 80) {
+      if (k % 3 === 2) {
+        // a pair of spines to pop over between rail rows
+        this.addJump(s, -12 + (R() - 0.5) * 2, spine);
+        this.addJump(s, 12 + (R() - 0.5) * 2, spine);
+        this.addRollers(s + 2, 0, 8, 0.8, 8, 3);
+        s += 52;
+      } else {
+        let longest = 0;
+        lanes.forEach((v, i) => {
+          if (k % 2 && i % 3 === 0 && R() < 0.5) return; // leave some lanes open
+          const [kind, shape, len] = shapes[(k * 4 + i * 5) % shapes.length];
+          const L = len + (R() - 0.3) * 2;
+          this.addJib(s, v + (R() - 0.5) * 1.5, kind, shape, L);
+          longest = Math.max(longest, L);
+        });
+        s += longest + 30 + R() * 8;
+      }
+      k++;
+    }
+  }
+
+  // a contest course: rail section up top, then the jump line
+  layoutSlope(R) {
+    const rails = [
+      [['rail', 'handrail', 13, -18], ['box', 'flat', 12, 0], ['rail', 'dkink', 15, 18]],
+      [['rail', 'kink', 14, -14], ['box', 'rainbow', 12, 14]],
+      [['box', 'flatdown', 13, -18], ['rail', 'down', 14, 0], ['rail', 'rainbow', 12, 18]],
+    ];
+    let s = 70;
+    for (const row of rails) {
+      let longest = 0;
+      for (const [kind, shape, len, v] of row) {
+        this.addJib(s, v, kind, shape, len);
+        longest = Math.max(longest, len);
+      }
+      s += longest + 36;
+    }
+    s += 45;
+    const line = [
+      // gap jump: the table is dug out, clear it or fall in
+      { h: 1.8, lip: 24, deck: 9, gapDepth: 1.6, land: 32, landLen: 17, w: 8, size: 'L', label: 'Gap jump' },
+      // step-down: the landing sits well below the lip
+      { h: 2.0, lip: 23, deck: 8, deckRise: -1.3, land: 32, landLen: 16, w: 8, size: 'L', label: 'Step-down' },
+      { h: 1.2, lip: 19, deck: 0, lipDrop: 0.05, land: 30, landLen: 10, w: 9, size: 'M', label: 'Spine' },
+      { h: 2.5, lip: 26, deck: 12, land: 33, landLen: 20, w: 9, size: 'XL', label: 'Big table' },
+      { h: 2.3, lip: 25, deck: 11, gapDepth: 2.0, land: 33, landLen: 19, w: 9, size: 'XL', label: 'Gap jump' },
+    ];
+    for (const o of line) {
+      if (s > this.finishS - 150) break;
+      const j = this.addJump(s, (R() - 0.5) * 6, o);
+      // a side hit next to the big ones
+      if (o.size === 'XL') this.addJib(s + 8, 22, 'box', 'down', 12);
+      s += j.prof.len + 36 + R() * 10;
+    }
+    this.addJump(this.finishS - 70, 0, { kind: 'gap', h: 2.6, lip: 25, w: 12, back: 3, size: 'XL', label: 'Step-down' });
+  }
+
+  // three lines of growing kickers and a mega jump to finish
+  layoutBigAir(R) {
+    const sizes = {
+      L: { h: 2.3, lip: 25, deck: 10, land: 33, landLen: 19, w: 8.5, size: 'L', label: 'Large kicker' },
+      XL: { h: 2.9, lip: 27, deck: 13, land: 34, landLen: 23, deckRise: 0.4, w: 10, size: 'XL', label: 'XL kicker' },
+      MEGA: { h: 3.5, lip: 29, deck: 16, land: 35, landLen: 28, deckRise: 0.7, w: 12, size: 'XXL', label: 'Mega kicker' },
+    };
+    this.addRollers(60, 0, 18, 1.2, 12, 3);
+    let s = 130;
+    const rows = [['L', 'L'], ['XL'], ['L', 'XL'], ['MEGA'], ['XL', 'XL'], ['MEGA']];
+    for (const row of rows) {
+      let rowLen = 0;
+      row.forEach((k, i) => {
+        const v = row.length === 1 ? (R() - 0.5) * 4 : (i === 0 ? -13 : 13) + (R() - 0.5) * 2;
+        const j = this.addJump(s, v, sizes[k]);
+        rowLen = Math.max(rowLen, j.prof.len);
+      });
+      s += rowLen + 50 + R() * 15;
+      if (s > this.finishS - 120) break;
+    }
   }
 
   layoutBackcountry(R) {

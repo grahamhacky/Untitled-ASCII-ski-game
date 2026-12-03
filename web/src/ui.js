@@ -1,7 +1,10 @@
-// DOM interface: loading, title and course select, HUD, pause, settings,
-// controls and results. Every view can be driven by mouse, keyboard or pad.
+// DOM interface: loading, course select, HUD, pause, settings, controls and
+// results. Every view can be driven by mouse, keyboard or pad.
+//
+// The look is broadcast sport graphics: condensed display type, slanted chips
+// in the accent colour and dark glass panels that sit over the 3D scene.
 
-import { COURSES } from './course.js';
+import { COURSES, Course } from './course.js';
 import { OUTFITS } from './rider.js';
 import { GRABS } from './skier.js';
 
@@ -12,23 +15,107 @@ const h = (html) => {
   return t.content.firstElementChild;
 };
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const fmtTime = (t) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+};
+const pad2 = (n) => String(n).padStart(2, '0');
 
 // controller button labels per family, keyed by the standard-mapping role
 const PAD_LABELS = {
   xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', select: 'View', ls: 'L', rs: 'R', r3: 'R3' },
-  ps: { a: '\u2715', b: '\u25CB', x: '\u25A1', y: '\u25B3', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', select: 'Create', ls: 'L', rs: 'R', r3: 'R3' },
-  nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', select: '\u2212', ls: 'L', rs: 'R', r3: 'R3' },
+  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', select: 'Create', ls: 'L', rs: 'R', r3: 'R3' },
+  nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', select: '−', ls: 'L', rs: 'R', r3: 'R3' },
 };
 let padStyle = 'xbox';
 const FACE = new Set(['a', 'b', 'x', 'y']);
 // a controller button chip; its label follows the connected controller
 export const pb = (role) => `<span class="pb${FACE.has(role) ? ' face f-' + role : ''}${role === 'ls' || role === 'rs' ? ' stick' : ''}" data-b="${role}">${PAD_LABELS[padStyle][role]}</span>`;
 const kb = (k) => `<span class="kbd">${k}</span>`;
-const fmtTime = (t) => {
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
-};
+// a prompt that shows the key or the pad button, whichever is in use
+const prompt = (key, role) => `<span class="k-only">${kb(key)}</span><span class="p-only">${pb(role)}</span>`;
+
+const MEDALS = ['Bronze', 'Silver', 'Gold'];
+export function medalFor(def, score) {
+  const m = def.medals || [1e9, 1e9, 1e9];
+  let got = -1;
+  for (let i = 0; i < 3; i++) if (score >= m[i]) got = i;
+  return got;
+}
+const medalDot = (i, cls = '') => (i >= 0 ? `<i class="medal m${i} ${cls}" title="${MEDALS[i]}"></i>` : `<i class="medal none ${cls}"></i>`);
+
+const TIPS = [
+  'Hold pop through the transition and release right at the lip for the most height.',
+  'Let go of spins early. Rotation keeps its momentum and settles into the landing.',
+  'Release your grab before you land, or the landing will throw you.',
+  'Linking tricks within a couple of seconds builds a combo multiplier.',
+  'On a rail, keep the balance needle in the middle. Small corrections win.',
+  'Gap jumps have the table dug out. Carry speed or you fall into the gap.',
+  'Step-downs land lower than they take off. Expect a longer, faster flight.',
+  'Switch landings count. Land backwards and ride away clean.',
+];
+
+// summary of a course for the select screen, built once per course
+const courseInfo = new Map();
+function infoFor(i) {
+  if (courseInfo.has(i)) return courseInfo.get(i);
+  const def = COURSES[i];
+  const c = new Course(def);
+  let kickers = 0;
+  let drops = 0;
+  let biggest = 0;
+  for (const f of c.feats) {
+    if (f.type === 'jump' || f.type === 'gap') {
+      kickers++;
+      biggest = Math.max(biggest, f.h);
+    }
+    if (f.type === 'cliff') drops++;
+  }
+  const info = { def, c, kickers, drops, jibs: c.rails.length, biggest, map: courseMap(c), vert: Math.round(c.baseAt(0) - c.baseAt(c.finishS)) };
+  courseInfo.set(i, info);
+  return info;
+}
+
+// a top-down plan of the course
+function courseMap(c) {
+  const W = 420;
+  const H = 96;
+  const L = c.finishS;
+  const X = (s) => (s / L) * W;
+  const span = c.halfWidth * 1.15;
+  const Y = (v) => H / 2 + (v / span) * (H / 2 - 6);
+  // the piste band follows the centre line
+  const top = [];
+  const bot = [];
+  for (let s = 0; s <= L; s += L / 60) {
+    const cx = c.centerX(s) - c.centerX(0);
+    top.push(`${X(s).toFixed(1)},${Y(cx * 0.25 - c.halfWidth).toFixed(1)}`);
+    bot.unshift(`${X(s).toFixed(1)},${Y(cx * 0.25 + c.halfWidth).toFixed(1)}`);
+  }
+  let marks = '';
+  for (const f of c.feats) {
+    const x = X(f.s);
+    const y = Y(f.v);
+    if (f.type === 'jump' || f.type === 'gap') {
+      const r = 2.5 + f.h * 1.6;
+      marks += `<path class="mk-jump${f.type === 'gap' ? ' gap' : ''}" d="M${(x - r * 0.6).toFixed(1)},${(y - r).toFixed(1)} L${(x + r * 0.9).toFixed(1)},${y.toFixed(1)} L${(x - r * 0.6).toFixed(1)},${(y + r).toFixed(1)} Z"/>`;
+    } else if (f.type === 'cliff') {
+      marks += `<rect class="mk-cliff" x="${(x - 1.5).toFixed(1)}" y="${(Y(f.v - f.w / 2)).toFixed(1)}" width="3" height="${((f.w / span) * (H / 2 - 6)).toFixed(1)}"/>`;
+    } else if (f.type === 'roller') {
+      marks += `<path class="mk-roll" d="M${x.toFixed(1)},${y.toFixed(1)} q2,-3 4,0 t4,0 t4,0"/>`;
+    }
+  }
+  for (const r of c.rails) {
+    marks += `<line class="mk-rail ${r.kind}" x1="${X(r.s0).toFixed(1)}" y1="${Y(r.v).toFixed(1)}" x2="${X(r.s1).toFixed(1)}" y2="${Y(r.v).toFixed(1)}"/>`;
+  }
+  return `
+    <svg class="map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <polygon class="piste" points="${top.join(' ')} ${bot.join(' ')}"/>
+      <line class="startline" x1="1" y1="8" x2="1" y2="${H - 8}"/><line class="finishline" x1="${W - 1}" y1="8" x2="${W - 1}" y2="${H - 8}"/>
+      ${marks}
+    </svg>`;
+}
 
 export class UI {
   constructor(audio) {
@@ -47,20 +134,46 @@ export class UI {
     for (const e of document.querySelectorAll('.pb[data-b]')) e.textContent = PAD_LABELS[padStyle][e.dataset.b];
   }
 
-  // --- loading ---------------------------------------------------------------
-  loading(p, stage) {
+  // --- loading -----------------------------------------------------------------
+  // full-screen on first load; when switching courses from the select screen,
+  // the select screen stays and only its card shows progress
+  loading(p, stage, def, soft) {
+    if (soft && this.titleEl) {
+      this.titleLoading(p, stage);
+      return;
+    }
     let el = $('#loading');
     if (!el) {
-      el = h(`<div id="loading"><div class="mark">SENJE</div><div class="bar"><i></i></div><div class="stage label"></div></div>`);
+      el = h(`
+        <div id="loading">
+          <div class="ld-mark"><span>SENJE</span><i></i><em>Freestyle</em></div>
+          <div class="ld-body">
+            <div class="ld-course"></div>
+            <div class="ld-when"></div>
+            <div class="ld-bar"><i></i></div>
+            <div class="ld-row"><span class="ld-stage"></span><span class="ld-pct num"></span></div>
+            <div class="ld-tip"></div>
+          </div>
+        </div>`);
       this.root.appendChild(el);
     }
+    if (el.classList.contains('hidden') || el.classList.contains('fade')) {
+      $('.ld-tip', el).textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+    }
     el.classList.remove('fade', 'hidden');
-    $('.bar i', el).style.width = `${Math.round(p * 100)}%`;
-    $('.stage', el).textContent = stage;
+    if (def) {
+      $('.ld-course', el).textContent = def.name;
+      $('.ld-when', el).textContent = `${def.time}  ·  ${def.length} m`;
+    }
+    $('.ld-bar i', el).style.width = `${Math.round(p * 100)}%`;
+    $('.ld-stage', el).textContent = stage;
+    $('.ld-pct', el).textContent = `${Math.round(p * 100)}%`;
   }
 
   loaded() {
     const el = $('#loading');
+    document.body.classList.remove('switching');
+    if (this.titleEl) this.titleEl.classList.remove('busy');
     if (!el) return;
     el.classList.add('fade');
     setTimeout(() => el.classList.add('hidden'), 650);
@@ -113,47 +226,57 @@ export class UI {
     for (const v of this.views) v.remove();
     this.views = [];
     this.focus = null;
+    this.titleEl = null;
+    if (this.countUp) cancelAnimationFrame(this.countUp);
   }
 
-  // --- title -------------------------------------------------------------------
+  // --- course select ---------------------------------------------------------------
   title(sel, bests, on) {
     this.closeViews();
+    this.bests = bests;
     const el = h(`
       <div id="title">
-        <div class="col">
-          <h1 class="wordmark">SENJE</h1>
-          <div class="wordmark-sub"><i></i><span>FREESTYLE</span></div>
-          <div class="courses"></div>
-          <div class="actions">
-            <button class="btn primary" data-a="ride">Drop in</button>
-            <button class="btn" data-a="settings">Settings</button>
-            <button class="btn" data-a="controls">Controls</button>
+        <div class="t-left">
+          <div class="brand">
+            <h1 class="wordmark">SENJE</h1>
+            <div class="wordmark-sub"><i></i><span>Freestyle</span></div>
           </div>
-          <div class="hint-line k-only"><kbd>↑</kbd><kbd>↓</kbd> choose a course &nbsp; <kbd>Enter</kbd> drop in</div>
-          <div class="hint-line p-only">${pb('ls')} choose a course &nbsp; ${pb('a')} select &nbsp; ${pb('b')} back</div>
+          <div class="t-label"><span>Choose your park</span><span class="num">${pad2(COURSES.length)} courses</span></div>
+          <div class="courses"></div>
+          <div class="t-foot">
+            <button class="btn ghost" data-a="settings">${prompt('Esc', 'start')}<span>Settings</span></button>
+            <button class="btn ghost" data-a="controls">${prompt('R', 'select')}<span>Controls</span></button>
+          </div>
         </div>
-        <div></div>
+        <div class="t-card">
+          <div class="c-top"><span class="c-idx num"></span><span class="c-diff"></span></div>
+          <h2 class="c-name"></h2>
+          <div class="c-when"></div>
+          <p class="c-sub"></p>
+          <div class="c-stats"></div>
+          <div class="c-map"></div>
+          <div class="c-legend"><span><i class="lg-jump"></i>Kicker</span><span><i class="lg-gap"></i>Gap / drop</span><span><i class="lg-rail"></i>Rail / box</span><span><i class="lg-cliff"></i>Cliff</span></div>
+          <div class="c-medals"></div>
+          <div class="c-load"><i></i></div>
+          <button class="btn primary drop" data-a="ride"><span>Drop in</span>${prompt('Enter', 'a')}</button>
+        </div>
       </div>`);
     const list = $('.courses', el);
     COURSES.forEach((c, i) => {
       const best = bests[c.id] || 0;
       const row = h(`
-        <div class="course${i === sel ? ' sel' : ''}">
-          <span class="idx">0${i + 1}</span>
-          <span class="name">${c.name}</span>
-          <span class="best num">${best ? fmt(best) : '—'}</span>
-          <div class="meta">
-            <span class="diff">${[1, 2, 3].map((d) => `<b class="${d <= c.difficulty ? 'on' : ''}"></b>`).join('')}</span>
-            <span>${c.sub}</span>
-          </div>
-        </div>`);
+        <button class="course">
+          <span class="idx num">${pad2(i + 1)}</span>
+          <span class="nm">${c.name}</span>
+          <span class="dif">${[1, 2, 3].map((d) => `<b class="${d <= c.difficulty ? 'on' : ''}"></b>`).join('')}</span>
+          <span class="bst num">${medalDot(medalFor(c, best))}${best ? fmt(best) : '—'}</span>
+        </button>`);
       row.addEventListener('click', () => {
         if (i === this.titleSel) on.ride();
         else on.select(i);
       });
       list.appendChild(row);
     });
-    this.titleSel = sel;
     el.querySelectorAll('[data-a]').forEach((b) =>
       b.addEventListener('click', () => {
         this.audio.tick();
@@ -165,12 +288,47 @@ export class UI {
     this.titleEl = el;
     this.titleOn = on;
     this.focus = null;
+    this.titleSelect(sel);
   }
 
   titleSelect(i) {
     this.titleSel = i;
+    const el = this.titleEl;
+    if (!el) return;
+    el.querySelectorAll('.course').forEach((r, k) => r.classList.toggle('sel', k === i));
+    const info = infoFor(i);
+    const d = info.def;
+    const best = (this.bests && this.bests[d.id]) || 0;
+    const card = $('.t-card', el);
+    $('.c-idx', card).textContent = `Course ${pad2(i + 1)} / ${pad2(COURSES.length)}`;
+    $('.c-diff', card).innerHTML = `<span class="dlabel">${['', 'Easy', 'Medium', 'Hard'][d.difficulty]}</span>${[1, 2, 3].map((k) => `<b class="${k <= d.difficulty ? 'on' : ''}"></b>`).join('')}`;
+    $('.c-name', card).textContent = d.name;
+    $('.c-when', card).textContent = d.time;
+    $('.c-sub', card).textContent = d.sub;
+    const stats = [
+      ['Length', `${fmt(d.length)}<small>m</small>`],
+      ['Vertical', `${fmt(info.vert)}<small>m</small>`],
+      ['Kickers', info.kickers],
+      [info.drops ? 'Drops' : 'Jibs', info.drops ? info.drops : info.jibs],
+    ];
+    $('.c-stats', card).innerHTML = stats.map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`).join('');
+    $('.c-map', card).innerHTML = info.map;
+    const m = d.medals;
+    const got = medalFor(d, best);
+    $('.c-medals', card).innerHTML = `
+      <div class="cm-best"><span>Your best</span><b class="num">${best ? fmt(best) : '—'}</b></div>
+      <div class="cm-row">${m.map((v, k) => `<div class="cm ${k <= got ? 'got' : ''}">${medalDot(k)}<span>${MEDALS[k]}</span><b class="num">${fmt(v)}</b></div>`).join('')}</div>`;
+    // restart the card's entrance so a new course reads as a change
+    card.classList.remove('enter');
+    void card.offsetWidth;
+    card.classList.add('enter');
+  }
+
+  titleLoading(p) {
     if (!this.titleEl) return;
-    this.titleEl.querySelectorAll('.course').forEach((r, k) => r.classList.toggle('sel', k === i));
+    this.titleEl.classList.toggle('busy', p < 1);
+    document.body.classList.toggle('switching', p < 1);
+    $('.c-load i', this.titleEl).style.width = `${Math.round(p * 100)}%`;
   }
 
   titleNav(n) {
@@ -179,22 +337,44 @@ export class UI {
     if (n.down) this.titleOn.select((this.titleSel + 1) % N);
     if (n.up) this.titleOn.select((this.titleSel - 1 + N) % N);
     if (n.confirm) this.titleOn.ride();
+    else if (n.pause) this.titleOn.settings();
+    else if (n.restart) this.titleOn.controls();
+  }
+
+  // --- panels ----------------------------------------------------------------------
+  panel(cls, inner) {
+    const el = h(`<div class="overlay ${cls}"><div class="panel">${inner}</div></div>`);
+    this.root.appendChild(el);
+    this.views.push(el);
+    return el;
+  }
+
+  closer(el, onClose) {
+    return () => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 180);
+      this.views = this.views.filter((v) => v !== el);
+      this.focus = this.prevFocus || null;
+      this.paintFocus();
+      onClose();
+    };
   }
 
   // --- settings ------------------------------------------------------------------
   settings(s, onChange, onClose) {
-    const el = h(`
-      <div class="overlay"><div class="panel">
-        <div class="label">Settings</div>
-        <h2>Ride setup</h2>
+    const el = this.panel(
+      'settings',
+      `
+        <div class="p-head"><span class="kicker">Settings</span><h2>Ride setup</h2></div>
         <div class="rows"></div>
-        <div class="note">Graphics changes rebuild the mountain, which takes a moment. Your best scores are kept on this device.</div>
-        <div class="actions"><button class="btn primary" data-a="close">Done</button></div>
-      </div></div>`);
+        <div class="note">Graphics changes rebuild the mountain, which takes a moment. Best scores and settings are kept on this device.</div>
+        <div class="actions"><button class="btn primary" data-a="close"><span>Done</span>${prompt('Esc', 'b')}</button></div>`
+    );
     const rows = $('.rows', el);
     const items = [];
-    const seg = (label, key, opts) => {
-      const r = h(`<div class="row"><div class="k">${label}</div><div><div class="seg"></div></div></div>`);
+    const section = (name) => rows.appendChild(h(`<div class="sec">${name}</div>`));
+    const seg = (label, key, opts, hint = '') => {
+      const r = h(`<div class="row"><div class="k">${label}${hint ? `<small>${hint}</small>` : ''}</div><div><div class="seg"></div></div></div>`);
       const sg = $('.seg', r);
       const paint = () => sg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', opts[i][0] === s[key]));
       opts.forEach(([v, name]) => {
@@ -220,16 +400,22 @@ export class UI {
       };
       items.push({ el: r, left: () => step(-1), right: () => step(1) });
     };
-    seg('Graphics', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]);
-    // outfit swatches
+    section('Graphics');
+    seg('Quality', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'High and Ultra add contact shading');
+    seg('Frame counter', 'fps', [[false, 'Off'], [true, 'On']]);
+    section('Rider');
     {
-      const r = h(`<div class="row"><div class="k">Outfit</div><div class="swatches"></div></div>`);
+      const r = h(`<div class="row"><div class="k">Outfit<small class="oname"></small></div><div class="swatches"></div></div>`);
       const sw = $('.swatches', r);
-      const paint = () => sw.querySelectorAll('.swatch').forEach((b, i) => b.classList.toggle('on', i === s.outfit));
+      const paint = () => {
+        sw.querySelectorAll('.swatch').forEach((b, i) => b.classList.toggle('on', i === s.outfit));
+        $('.oname', r).textContent = OUTFITS[s.outfit % OUTFITS.length].name;
+      };
       OUTFITS.forEach((o, i) => {
         const hex = '#' + o.jacket.toString(16).padStart(6, '0');
         const hex2 = '#' + o.pants.toString(16).padStart(6, '0');
-        const b = h(`<button class="swatch" title="${o.name}"><i style="background:linear-gradient(180deg, ${hex} 0 58%, ${hex2} 58% 100%)"></i></button>`);
+        const hex3 = '#' + o.helmet.toString(16).padStart(6, '0');
+        const b = h(`<button class="swatch" title="${o.name}"><i style="background:linear-gradient(180deg, ${hex3} 0 22%, ${hex} 22% 62%, ${hex2} 62% 100%)"></i></button>`);
         b.addEventListener('click', () => {
           s.outfit = i;
           paint();
@@ -240,125 +426,105 @@ export class UI {
       });
       paint();
       rows.appendChild(r);
-      items.push({
-        el: r,
-        left: () => {
-          s.outfit = (s.outfit + OUTFITS.length - 1) % OUTFITS.length;
-          paint();
-          onChange('outfit', s.outfit);
-        },
-        right: () => {
-          s.outfit = (s.outfit + 1) % OUTFITS.length;
-          paint();
-          onChange('outfit', s.outfit);
-        },
-      });
+      const step = (d) => {
+        s.outfit = (s.outfit + OUTFITS.length + d) % OUTFITS.length;
+        paint();
+        onChange('outfit', s.outfit);
+      };
+      items.push({ el: r, left: () => step(-1), right: () => step(1) });
     }
+    section('Camera and controls');
     seg('Camera', 'camera', [[0.85, 'Close'], [1, 'Normal'], [1.25, 'Wide']]);
     seg('Flip controls', 'invert', [[false, 'S = Backflip'], [true, 'W = Backflip']]);
     seg('Controller rumble', 'rumble', [[true, 'On'], [false, 'Off']]);
-    seg('Frame counter', 'fps', [[false, 'Off'], [true, 'On']]);
+    section('Sound');
     {
-      const r = h(`<div class="row"><div class="k">Volume</div><div><input type="range" min="0" max="1" step="0.05"></div></div>`);
+      const r = h(`<div class="row"><div class="k">Volume<small class="vol num"></small></div><div><input type="range" min="0" max="1" step="0.05"></div></div>`);
       const inp = $('input', r);
-      inp.value = s.volume;
+      const paint = () => {
+        inp.value = s.volume;
+        inp.style.setProperty('--fill', `${s.volume * 100}%`);
+        $('.vol', r).textContent = `${Math.round(s.volume * 100)}%`;
+      };
       inp.addEventListener('input', () => {
         s.volume = +inp.value;
+        paint();
         onChange('volume', s.volume);
       });
+      paint();
       rows.appendChild(r);
-      items.push({
-        el: r,
-        left: () => {
-          s.volume = Math.max(0, +(s.volume - 0.1).toFixed(2));
-          inp.value = s.volume;
-          onChange('volume', s.volume);
-        },
-        right: () => {
-          s.volume = Math.min(1, +(s.volume + 0.1).toFixed(2));
-          inp.value = s.volume;
-          onChange('volume', s.volume);
-        },
-      });
+      const step = (d) => {
+        s.volume = Math.max(0, Math.min(1, +(s.volume + d).toFixed(2)));
+        paint();
+        onChange('volume', s.volume);
+      };
+      items.push({ el: r, left: () => step(-0.1), right: () => step(0.1) });
     }
-    const close = () => {
-      el.remove();
-      this.views = this.views.filter((v) => v !== el);
-      this.focus = this.prevFocus || null;
-      this.paintFocus();
-      onClose();
-    };
+    const close = this.closer(el, onClose);
     const done = $('[data-a="close"]', el);
     done.addEventListener('click', close);
     items.push({ el: done, activate: close });
     el.addEventListener('click', (e) => e.target === el && close());
-    this.root.appendChild(el);
-    this.views.push(el);
     this.prevFocus = this.focus;
     this.setFocus(items, 0);
     this.closeTop = close;
   }
 
   controls(onClose) {
-    const pad = kb;
     const rows = [
-      ['Steer / spin', `${pad('A')} ${pad('D')}`, `${pb('ls')} left / right`],
-      ['Tuck / frontflip', `${pad('W')}`, `${pb('ls')} up`],
-      ['Brake / backflip', `${pad('S')}`, `${pb('ls')} down`],
-      ['Crouch and pop', `hold ${pad('Space')}`, `hold ${pb('a')}`],
-      ['Pre-wind a spin', `${pad('Space')} + ${pad('A')}/${pad('D')}`, `${pb('a')} + ${pb('ls')}`],
-      [`${GRABS[0]} grab`, `${pad('J')} or ${pad('Shift')}`, pb('x')],
-      [`${GRABS[1]} grab`, pad('K'), pb('y')],
-      [`${GRABS[2]} grab`, pad('L'), pb('b')],
-      [`${GRABS[3]} grab`, pad('I'), `${pb('lb')} or ${pb('lt')}`],
-      [`${GRABS[4]}`, pad('U'), `${pb('rb')} or ${pb('rt')}`],
-      ['Balance on rails', `${pad('A')} ${pad('D')}`, `${pb('ls')} left / right`],
-      ['Look around', '', `${pb('rs')}`],
-      ['Change camera', pad('C'), pb('r3')],
-      ['Restart run', pad('R'), pb('select')],
-      ['Pause', pad('Esc'), pb('start')],
-      ['Fullscreen', pad('F'), ''],
+      ['Riding', null],
+      ['Steer / spin', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
+      ['Tuck / frontflip', kb('W'), `${pb('ls')} up`],
+      ['Brake / backflip', kb('S'), `${pb('ls')} down`],
+      ['Crouch and pop', `hold ${kb('Space')}`, `hold ${pb('a')}`],
+      ['Pre-wind a spin', `${kb('Space')} + ${kb('A')}/${kb('D')}`, `${pb('a')} + ${pb('ls')}`],
+      ['Balance on rails', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
+      ['Grabs', null],
+      [GRABS[0], `${kb('J')} or ${kb('Shift')}`, pb('x')],
+      [GRABS[1], kb('K'), pb('y')],
+      [GRABS[2], kb('L'), pb('b')],
+      [GRABS[3], kb('I'), `${pb('lb')} or ${pb('lt')}`],
+      [GRABS[4], kb('U'), `${pb('rb')} or ${pb('rt')}`],
+      ['Camera and menus', null],
+      ['Look around', '', pb('rs')],
+      ['Change camera', kb('C'), pb('r3')],
+      ['Restart run', kb('R'), pb('select')],
+      ['Pause', kb('Esc'), pb('start')],
+      ['Fullscreen', kb('F'), ''],
     ];
-    const el = h(`
-      <div class="overlay"><div class="panel">
-        <div class="label">Controls</div>
-        <h2>How to ride</h2>
+    const el = this.panel(
+      'controls',
+      `
+        <div class="p-head"><span class="kicker">Controls</span><h2>How to ride</h2></div>
         <div class="controls-grid">${rows
-          .map(([a, k, p]) => `<div class="ctl"><span>${a}</span><span class="keys">${k ? `<span class="k-only">${k}</span>` : ''}${p ? `<span class="p-only">${p}</span>` : '<span class="p-only dim">keyboard</span>'}</span></div>`)
+          .map(([a, k, p]) =>
+            k === null
+              ? `<div class="ctl-sec">${a}</div>`
+              : `<div class="ctl"><span>${a}</span><span class="keys">${k ? `<span class="k-only">${k}</span>` : '<span class="k-only dim">pad only</span>'}${p ? `<span class="p-only">${p}</span>` : '<span class="p-only dim">keyboard</span>'}</span></div>`
+          )
           .join('')}</div>
-        <div class="note"><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span> to load up and release at the lip for more height. Spins and flips keep their momentum: let go early to settle the rotation before you land, and release any grab first. Land with your skis pointing along your direction of travel, forwards or switch. On a rail, keep the needle in the middle with <span class="k-only">A and D</span><span class="p-only">the left stick</span>. Tricks you link without stopping build a combo multiplier; a crash loses the combo.</div>
-        <div class="actions"><button class="btn primary" data-a="close">Got it</button></div>
-      </div></div>`);
-    const close = () => {
-      el.remove();
-      this.views = this.views.filter((v) => v !== el);
-      this.focus = this.prevFocus || null;
-      this.paintFocus();
-      onClose();
-    };
+        <div class="tips">
+          <div><b>Pop</b><span><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span> through the transition and release at the lip for more height.</span></div>
+          <div><b>Rotate</b><span>Spins and flips keep their momentum. Let go early so they settle before you land, and release any grab first.</span></div>
+          <div><b>Land</b><span>Skis along your direction of travel, forwards or switch. Linked tricks build a combo; a crash loses it.</span></div>
+        </div>
+        <div class="actions"><button class="btn primary" data-a="close"><span>Got it</span>${prompt('Esc', 'b')}</button></div>`
+    );
+    const close = this.closer(el, onClose);
     const b = $('[data-a="close"]', el);
     b.addEventListener('click', close);
     el.addEventListener('click', (e) => e.target === el && close());
-    this.root.appendChild(el);
-    this.views.push(el);
     this.prevFocus = this.focus;
     this.setFocus([{ el: b, activate: close }]);
     this.closeTop = close;
   }
 
-  // a small vertical menu inside a panel
-  menu(label, title, buttons, extraHtml = '') {
-    const el = h(`
-      <div class="overlay"><div class="panel">
-        <div class="label">${label}</div>
-        <h2>${title}</h2>
-        ${extraHtml}
-        <div class="actions"></div>
-      </div></div>`);
-    const act = $('.actions', el);
+  // a vertical menu of big buttons, used by pause and results
+  menuList(el, buttons) {
+    const act = $('.menu', el);
     const items = [];
-    buttons.forEach(([name, fn, primary]) => {
-      const b = h(`<button class="btn${primary ? ' primary' : ''}">${name}</button>`);
+    buttons.forEach(([name, fn, primary, sub]) => {
+      const b = h(`<button class="mbtn${primary ? ' primary' : ''}"><span>${name}</span>${sub ? `<small>${sub}</small>` : ''}</button>`);
       b.addEventListener('click', () => {
         this.audio.tick();
         fn();
@@ -366,76 +532,128 @@ export class UI {
       act.appendChild(b);
       items.push({ el: b, activate: fn });
     });
-    this.root.appendChild(el);
-    this.views.push(el);
     this.setFocus(items, 0);
-    // buttons sit side by side: left/right also move
-    for (const it of items) {
-      it.left = () => {
-        this.focus.index = (this.focus.index - 1 + items.length) % items.length;
-      };
-      it.right = () => {
-        this.focus.index = (this.focus.index + 1) % items.length;
-      };
-    }
-    return el;
   }
 
-  pause(on) {
+  pause(on, g) {
     this.closeViews();
-    this.menu('Paused', 'Take a breath', [
+    const sc = g.scorer;
+    const def = g.course.def;
+    const prog = Math.max(0, Math.min(1, g.skier.s / g.course.finishS));
+    const el = this.panel(
+      'pause',
+      `
+        <div class="p-head"><span class="kicker">Paused</span><h2>${def.name}</h2></div>
+        <div class="snap">
+          <div><span>Score</span><b class="num">${fmt(sc.score)}</b></div>
+          <div><span>Time</span><b class="num">${fmtTime(g.runTime)}</b></div>
+          <div><span>Tricks</span><b class="num">${sc.stats.tricks}</b></div>
+          <div><span>Course</span><b class="num">${Math.round(prog * 100)}%</b></div>
+        </div>
+        <div class="menu"></div>
+        <div class="p-hint"><span class="k-only">${kb('Esc')} resume</span><span class="p-only">${pb('b')} resume</span></div>`
+    );
+    this.menuList(el, [
       ['Resume', on.resume, true],
       ['Restart run', on.restart],
       ['Settings', on.settings],
       ['Controls', on.controls],
-      ['Courses', on.quit],
+      ['Back to courses', on.quit],
     ]);
   }
 
   results(r, on) {
     this.closeViews();
     const st = r.stats;
-    const html = `
-      <div class="results">
-        <div class="big num">${fmt(r.score)}${r.newBest ? '<span class="tag">NEW BEST</span>' : ''}</div>
-        <div class="label" style="margin-top:12px">Previous best ${r.prevBest ? fmt(r.prevBest) : '—'}</div>
-        <div class="stats">
-          <div class="stat wide"><div class="label">Best trick</div><div class="v">${st.bestTrick ? `${st.bestTrick.text} <span class="label">${fmt(st.bestTrick.pts)}</span>` : '—'}</div></div>
-          <div class="stat"><div class="label">Best combo</div><div class="v num">${fmt(st.bestCombo)}</div></div>
-          <div class="stat"><div class="label">Tricks</div><div class="v num">${st.tricks}</div></div>
-          <div class="stat"><div class="label">Perfect landings</div><div class="v num">${st.perfect}</div></div>
-          <div class="stat"><div class="label">Biggest air</div><div class="v num">${st.bestAir.toFixed(2)} s</div></div>
-          <div class="stat"><div class="label">Longest grind</div><div class="v num">${st.longestRail.toFixed(1)} m</div></div>
-          <div class="stat"><div class="label">Top speed</div><div class="v num">${Math.round(r.topSpeed * 3.6)} km/h</div></div>
-          <div class="stat"><div class="label">Time</div><div class="v num">${fmtTime(r.time)}</div></div>
-          <div class="stat"><div class="label">Wipeouts</div><div class="v num">${st.wipeouts}</div></div>
-          <div class="stat"><div class="label">Course</div><div class="v">${r.course}</div></div>
-        </div>
-      </div>`;
-    this.menu('Run complete', r.course, [
+    const def = r.def;
+    const got = medalFor(def, r.score);
+    const next = got < 2 ? def.medals[got + 1] : 0;
+    const el = this.panel(
+      'results',
+      `
+        <div class="r-grid">
+          <div class="r-main">
+            <span class="kicker">Run complete</span>
+            <h2>${def.name}</h2>
+            <div class="r-score num">0</div>
+            <div class="r-tags">${r.newBest ? '<span class="tag hot">New best</span>' : ''}<span class="tag">Previous best ${r.prevBest ? fmt(r.prevBest) : '—'}</span></div>
+            <div class="r-medal">
+              ${got >= 0 ? `<i class="medal big m${got}"></i><div><b>${MEDALS[got]} medal</b><span>${next ? `${fmt(next - r.score)} more for ${MEDALS[got + 1]}` : 'Top of the podium'}</span></div>` : `<i class="medal big none"></i><div><b>No medal</b><span>${fmt(def.medals[0] - r.score)} more for Bronze</span></div>`}
+            </div>
+            <div class="menu"></div>
+          </div>
+          <div class="r-side">
+            <div class="r-best"><span>Best trick</span><b>${st.bestTrick ? st.bestTrick.text : '—'}</b>${st.bestTrick ? `<em class="num">+${fmt(st.bestTrick.pts)}</em>` : ''}</div>
+            <div class="r-stats">
+              ${[
+                ['Best combo', fmt(st.bestCombo)],
+                ['Tricks', st.tricks],
+                ['Perfect landings', st.perfect],
+                ['Biggest air', `${st.bestAir.toFixed(2)} s`],
+                ['Longest grind', `${st.longestRail.toFixed(1)} m`],
+                ['Top speed', `${Math.round(r.topSpeed * 3.6)} km/h`],
+                ['Time', fmtTime(r.time)],
+                ['Wipeouts', st.wipeouts],
+              ]
+                .map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`)
+                .join('')}
+            </div>
+          </div>
+        </div>`
+    );
+    this.menuList(el, [
       ['Ride again', on.again, true],
-      ['Next course', on.next],
-      ['Courses', on.quit],
-    ], html);
+      ['Next course', on.next, false, COURSES[(COURSES.indexOf(def) + 1) % COURSES.length].name],
+      ['Back to courses', on.quit],
+    ]);
+    // count the score up
+    const out = $('.r-score', el);
+    const t0 = performance.now();
+    const dur = 1100;
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      out.textContent = fmt(r.score * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) this.countUp = requestAnimationFrame(tick);
+    };
+    this.countUp = requestAnimationFrame(tick);
   }
 
   // --- HUD -------------------------------------------------------------------------
   buildHud() {
     const el = h(`
       <div id="hud" class="off">
-        <div class="progress"><i></i><b></b></div>
-        <div class="tl"><div class="label">Senje freestyle</div><div class="crs"></div><div class="time num"></div></div>
-        <div class="tr"><div class="label">Score</div><div class="score num">0</div><div class="best num"></div></div>
-        <div class="bl"><div><span class="spd num">0</span><span class="unit">KM/H</span></div><div class="sub num"></div></div>
+        <div class="progress"><div class="ticks"></div><i></i><b></b></div>
+        <div class="tl">
+          <div class="chip"><span class="crs"></span></div>
+          <div class="time num"></div>
+        </div>
+        <div class="tr">
+          <div class="label">Score</div>
+          <div class="score num">0</div>
+          <div class="target"><div class="tbar"><i></i></div><span class="tnext num"></span></div>
+        </div>
+        <div class="bl">
+          <svg class="gauge" viewBox="0 0 120 120" aria-hidden="true">
+            <path class="g-track" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4"/>
+            <path class="g-fill" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4"/>
+          </svg>
+          <div class="g-read"><span class="spd num">0</span><span class="unit">km/h</span></div>
+          <div class="sub num"></div>
+        </div>
         <div class="br">
-          <div class="k-only"><span class="kbd">Space</span> hold to pop &nbsp; <span class="kbd">A</span><span class="kbd">D</span> spin &nbsp; <span class="kbd">W</span><span class="kbd">S</span> flip</div>
-          <div class="k-only"><span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span><span class="kbd">I</span><span class="kbd">U</span> grabs &nbsp; <span class="kbd">C</span> camera &nbsp; <span class="kbd">Esc</span> pause</div>
+          <div class="k-only">${kb('Space')} hold to pop &nbsp; ${kb('A')}${kb('D')} spin &nbsp; ${kb('W')}${kb('S')} flip</div>
+          <div class="k-only">${kb('J')}${kb('K')}${kb('L')}${kb('I')}${kb('U')} grabs &nbsp; ${kb('C')} camera &nbsp; ${kb('Esc')} pause</div>
           <div class="p-only">${pb('a')} hold to pop &nbsp; ${pb('ls')} spin and flip &nbsp; ${pb('rs')} look</div>
           <div class="p-only">${pb('x')}${pb('y')}${pb('b')}${pb('lb')}${pb('rb')} grabs &nbsp; ${pb('r3')} camera &nbsp; ${pb('start')} pause</div>
         </div>
-        <div class="combo"><div class="pts num"></div><div class="timer"><i></i></div><div class="feed"></div><div class="live"></div></div>
+        <div class="combo">
+          <div class="pts num"></div>
+          <div class="timer"><i></i></div>
+          <div class="live"></div>
+          <div class="feed"></div>
+        </div>
         <div class="banner"></div>
-        <div class="balance hidden"><div class="track"><div class="needle"></div></div><div class="label">Balance</div></div>
+        <div class="balance hidden"><div class="track"><span class="zone"></span><div class="needle"></div></div><div class="label">Balance</div></div>
         <div class="countdown hidden"></div>
         <div class="notice"></div>
         <div class="fps hidden"></div>
@@ -443,12 +661,15 @@ export class UI {
     this.root.appendChild(el);
     this.hud = el;
     this.hudEls = {
+      ticks: $('.progress .ticks', el),
       prog: $('.progress i', el),
       progMark: $('.progress b', el),
       crs: $('.crs', el),
       time: $('.time', el),
       score: $('.score', el),
-      best: $('.best', el),
+      tbar: $('.tbar i', el),
+      tnext: $('.tnext', el),
+      gauge: $('.g-fill', el),
       spd: $('.spd', el),
       sub: $('.sub', el),
       hint: $('.br', el),
@@ -464,6 +685,7 @@ export class UI {
       notice: $('.notice', el),
       fps: $('.fps', el),
     };
+    this.gaugeLen = 0;
     this.feedIds = new Map();
     this.lastBanner = null;
     this.hudCache = {};
@@ -480,45 +702,81 @@ export class UI {
     }
   }
 
+  // feature ticks along the progress bar, once per course
+  hudCourse(c) {
+    if (this.hudCourseRef === c) return;
+    this.hudCourseRef = c;
+    let html = '';
+    for (const f of c.feats) {
+      if (f.type === 'jump' || f.type === 'gap' || f.type === 'cliff') html += `<i class="tk j" style="left:${((f.s / c.finishS) * 100).toFixed(2)}%"></i>`;
+    }
+    for (const r of c.rails) html += `<i class="tk r" style="left:${((r.s0 / c.finishS) * 100).toFixed(2)}%;width:${(((r.s1 - r.s0) / c.finishS) * 100).toFixed(2)}%"></i>`;
+    this.hudEls.ticks.innerHTML = html;
+  }
+
   updateHud(g) {
     const E = this.hudEls;
     const sk = g.skier;
     const sc = g.scorer;
+    const def = g.course.def;
+    this.hudCourse(g.course);
     const prog = Math.max(0, Math.min(1, sk.s / g.course.finishS));
     E.prog.style.width = `${prog * 100}%`;
     E.progMark.style.left = `${prog * 100}%`;
-    this.setText('crs', E.crs, g.course.def.name);
+    this.setText('crs', E.crs, def.name);
     this.setText('time', E.time, fmtTime(g.runTime));
     this.setText('score', E.score, fmt(sc.score));
-    this.setText('best', E.best, g.best ? `BEST ${fmt(g.best)}` : '');
-    this.setText('spd', E.spd, String(Math.round(sk.speed * 3.6)));
-    this.setText('sub', E.sub, `${Math.round(sk.s)} / ${Math.round(g.course.finishS)} M   ·   ${sc.stats.tricks} TRICKS`);
+    // medal target: progress toward the next medal
+    const got = medalFor(def, sc.score);
+    const goal = got < 2 ? def.medals[got + 1] : def.medals[2];
+    const from = got >= 0 ? def.medals[got] : 0;
+    const k = got >= 2 ? 1 : Math.max(0, Math.min(1, (sc.score - from) / (goal - from)));
+    E.tbar.style.width = `${k * 100}%`;
+    const tKey = `${got}|${g.best}`;
+    if (this.hudCache.tKey !== tKey) {
+      this.hudCache.tKey = tKey;
+      E.tbar.className = got < 2 ? `m${got + 1}` : 'm2';
+      E.tnext.innerHTML = got < 2 ? `${medalDot(got + 1, 'sm')}${fmt(goal)}` : `${medalDot(2, 'sm')}Gold`;
+    }
+    // speed gauge: 0 to 100 km/h over the arc
+    const kmh = sk.speed * 3.6;
+    if (!this.gaugeLen) this.gaugeLen = E.gauge.getTotalLength ? E.gauge.getTotalLength() : 250;
+    const gk = Math.max(0, Math.min(1, kmh / 100));
+    const gq = Math.round(gk * 200) / 200;
+    if (this.hudCache.g !== gq) {
+      this.hudCache.g = gq;
+      E.gauge.style.strokeDasharray = `${(gq * this.gaugeLen).toFixed(1)} ${this.gaugeLen.toFixed(1)}`;
+    }
+    this.setText('spd', E.spd, String(Math.round(kmh)));
+    this.setText('sub', E.sub, `${Math.round(sk.s)} / ${Math.round(g.course.finishS)} m`);
     E.hint.classList.toggle('off', g.runTime > 25);
 
     // combo
     if (sc.chain.length) {
       const m = sc.mult;
-      this.setText('pts', E.pts, '');
-      E.pts.innerHTML = `${fmt(sc.chainPts)}${m > 1 ? `<span class="mult">× ${m}</span>` : ''}`;
+      const key = `${Math.round(sc.chainPts)}|${m}`;
+      if (this.hudCache.pts !== key) {
+        this.hudCache.pts = key;
+        E.pts.innerHTML = `<span>${fmt(sc.chainPts)}</span>${m > 1 ? `<span class="mult">× ${m}</span>` : ''}`;
+      }
       E.timer.style.visibility = 'visible';
       E.timerBar.style.width = `${(1 - sc.comboT) * 100}%`;
     } else {
-      if (this.hudCache.ptsEmpty !== true) {
+      if (this.hudCache.pts !== '') {
         E.pts.innerHTML = '';
-        this.hudCache.ptsEmpty = true;
+        this.hudCache.pts = '';
       }
       E.timer.style.visibility = 'hidden';
     }
-    if (sc.chain.length) this.hudCache.ptsEmpty = false;
     // trick feed
     const live = new Set();
     for (const f of sc.feed) {
       live.add(f.id);
       let el = this.feedIds.get(f.id);
       if (!el) {
-        const q = f.quality === 'perfect' ? '<span class="q perfect">PERFECT</span>' : f.quality === 'sketchy' ? '<span class="q sketchy">SKETCHY</span>' : '';
-        el = h(`<div class="trick"><span>${f.text}</span><span class="p">+${fmt(f.pts)}</span>${q}</div>`);
-        E.feed.appendChild(el);
+        const q = f.quality === 'perfect' ? '<span class="q perfect">Perfect</span>' : f.quality === 'sketchy' ? '<span class="q sketchy">Sketchy</span>' : '';
+        el = h(`<div class="trick"><span class="tn">${f.text}</span><span class="p num">+${fmt(f.pts)}</span>${q}</div>`);
+        E.feed.prepend(el);
         this.feedIds.set(f.id, el);
       }
       if (f.t > 2.0) el.classList.add('out');
@@ -533,29 +791,35 @@ export class UI {
     let liveText = '';
     if (sk.mode === 'air' && sk.air.t > 0.25) {
       const deg = Math.round((Math.abs(sk.air.spin) * 180) / Math.PI / 10) * 10;
-      const fl = (sk.air.flip / (Math.PI * 2)).toFixed(1);
+      const fl = sk.air.flip / (Math.PI * 2);
       const parts = [];
-      if (deg >= 90) parts.push(`${deg}°`);
-      if (Math.abs(sk.air.flip) > 0.8) parts.push(`${fl > 0 ? 'back' : 'front'} ${Math.abs(fl)}`);
+      if (deg >= 90) parts.push(`${deg}`);
+      if (Math.abs(fl) > 0.13) parts.push(`${fl > 0 ? 'Back' : 'Front'} ${Math.abs(fl).toFixed(1)}`);
       if (sk.air.grab >= 0) parts.push(GRABS[sk.air.grab]);
-      liveText = parts.join('  ·  ');
+      liveText = parts.join('  /  ');
     } else if (sk.mode === 'rail') {
       liveText = `${sc.railLive ? ['50-50', 'Lipslide', 'Switch 50-50', 'Boardslide'][sc.railLive.stance] : ''}  ${sk.rail.dist.toFixed(1)} m`;
     }
     this.setText('live', E.live, liveText);
+    E.live.classList.toggle('on', !!liveText);
 
     // balance
     E.balance.classList.toggle('hidden', sk.mode !== 'rail');
-    if (sk.mode === 'rail') E.needle.style.left = `${50 + Math.max(-1, Math.min(1, sk.rail.bal)) * 50}%`;
+    if (sk.mode === 'rail') {
+      const b = Math.max(-1, Math.min(1, sk.rail.bal));
+      E.needle.style.left = `${50 + b * 50}%`;
+      E.balance.classList.toggle('warn', Math.abs(b) > 0.6);
+    }
 
     // banner
     const b = sc.banner || g.banner;
     if (b !== this.lastBanner) {
       this.lastBanner = b;
-      E.banner.innerHTML = b ? `<div class="t ${b.bad ? 'bad' : ''}">${b.text}</div><div class="s">${b.sub || ''}</div>${b.hint ? `<div class="h">${b.hint}</div>` : ''}` : '';
+      E.banner.innerHTML = b ? `<div class="t ${b.bad ? 'bad' : ''}"><span>${b.text}</span></div><div class="s">${b.sub || ''}</div>${b.hint ? `<div class="h">${b.hint}</div>` : ''}` : '';
     }
 
     this.setText('notice', E.notice, g.notice || '');
+    E.notice.classList.toggle('on', !!g.notice);
     E.fps.classList.toggle('hidden', !g.settings.fps);
     if (g.settings.fps) this.setText('fps', E.fps, `${g.fps.toFixed(0)} FPS`);
   }
@@ -570,7 +834,8 @@ export class UI {
     E.count.classList.remove('hidden');
     if (this.hudCache.count !== text) {
       this.hudCache.count = text;
-      E.count.textContent = text;
+      E.count.innerHTML = `<span>${text}</span>`;
+      E.count.classList.toggle('go', text.length > 1);
       // restart the animation
       E.count.style.animation = 'none';
       void E.count.offsetWidth;
