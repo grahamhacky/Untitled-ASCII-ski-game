@@ -91,15 +91,15 @@ nose and tail presses that pivot the skis on their tips or tails.
 
 ## Play
 
-**Windows:** double-click `SENJE-Freestyle.exe` in the repository root. The
-game opens in its own window (no tabs or address bar); close the window to
-quit. Saves and settings are kept between sessions. The exe uses Microsoft
-Edge, which ships with Windows 10 and 11, or Chrome if Edge is missing; it
-installs nothing.
+**Desktop (Windows):** the game is a standalone desktop app. Unzip
+`SENJE-Freestyle-win32-x64.zip` and run `SENJE Freestyle.exe`. It runs
+entirely from that folder: it carries its own rendering engine, needs no
+browser and no internet connection, and blocks all network access. It starts
+fullscreen; F11 or Alt+Enter switches to a window. Quit from the title screen
+or the pause menu. Saves and settings are kept between sessions.
 
-**Any browser:** open `dist/index.html` in a recent desktop browser (Chrome,
-Edge or Firefox). It is a single self-contained file and runs straight from
-disk.
+**Browser:** `dist/index.html` is the same game as a single file and also
+runs straight from disk in Chrome, Edge or Firefox.
 
 ## Courses
 
@@ -179,7 +179,20 @@ pop out of it into the next feature.
 npm install
 npm run build   # writes dist/index.html
 npm test        # headless physics checks: every jump, every rail, full runs
-npm run desktop # rebuilds the game and ../SENJE-Freestyle.exe (needs Go)
 ```
+
+Desktop app (see `../desktop`):
+
+```
+cd ../desktop
+npm install
+npm start          # run the desktop app from source
+npm run dist:win   # release/SENJE Freestyle-win32-x64/ and its zip
+npm run dist:linux # the same for Linux
+```
+
+The Windows build sets the exe icon and version info with go-winres when it
+is installed (`go install github.com/tc-hib/go-winres@latest`), so it can be
+built from Linux without Wine.
 
 The original Go version in the repository root is unchanged.

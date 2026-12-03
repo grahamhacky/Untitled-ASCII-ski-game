@@ -1,0 +1,19 @@
+{
+  "name": "senje-freestyle",
+  "productName": "SENJE Freestyle",
+  "version": "1.0.0",
+  "description": "SENJE Freestyle: freestyle skiing.",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "game": "npm --prefix ../web run build && node scripts/copy-game.js",
+    "dist:win": "npm run game && node scripts/package.js win32",
+    "dist:linux": "npm run game && node scripts/package.js linux",
+    "dist:mac": "npm run game && node scripts/package.js darwin"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.6.1"
+  }
+}

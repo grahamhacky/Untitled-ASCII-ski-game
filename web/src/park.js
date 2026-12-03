@@ -667,11 +667,11 @@ function buildStartArea(course, group, R) {
     g.fillStyle = '#16181c';
     g.font = '800 84px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
     g.fillText(def.name.toUpperCase(), 360, 220);
-    g.font = '600 48px "Barlow", Arial, sans-serif';
+    g.font = '600 48px "Inter", Arial, sans-serif';
     g.fillStyle = '#3a3e45';
     const RAT = ['', 'Beginner', 'Intermediate', 'Advanced', 'Expert only'];
     g.fillText(RAT[level], 360, 300);
-    g.font = '500 30px "Barlow", Arial, sans-serif';
+    g.font = '500 30px "Inter", Arial, sans-serif';
     g.fillStyle = '#6a6f78';
     g.fillText('Inspect every feature before you hit it.', 360, 372);
     g.fillText('Look before you drop. Know your line.', 360, 414);
@@ -776,7 +776,7 @@ function buildStartArea(course, group, R) {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       for (const x of [256, 768]) g.fillText('SENJE', x, 200);
-      g.font = '700 42px "Barlow", Arial, sans-serif';
+      g.font = '700 42px "Inter", Arial, sans-serif';
       g.fillText('MOUNTAIN FUEL', 256, 300);
       g.fillText('MOUNTAIN FUEL', 768, 300);
       const tex = new THREE.CanvasTexture(c);

@@ -629,6 +629,12 @@ class Game {
   async start() {
     this.resize();
     requestAnimationFrame(this.loop);
+    // the fonts are built into the page; wait for them so the signs painted
+    // into textures while the course builds use them too
+    if (document.fonts) {
+      const faces = ['800 40px "Barlow Condensed"', 'italic 800 40px "Barlow Condensed"', 'italic 900 40px "Barlow Condensed"', '600 40px "Inter"', '500 40px "Inter"', '700 40px "Inter"'];
+      await Promise.race([Promise.all(faces.map((f) => document.fonts.load(f).catch(() => null))), new Promise((r) => setTimeout(r, 1500))]);
+    }
     await this.load(0);
   }
 }

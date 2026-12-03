@@ -11,6 +11,9 @@ import { SKIES, WEATHER } from './env.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+// set by the desktop app's preload script; absent in a browser
+const DESKTOP = typeof window !== 'undefined' ? window.senjeDesktop : null;
+
 // trail rating symbol, as on a mountain sign: green circle, blue square,
 // black diamond, double black diamond
 const RATING_COL = ['', '#25b35a', '#2f6fe8', '#0f1114', '#0f1114'];
@@ -134,6 +137,18 @@ export class UI {
   constructor(audio) {
     this.audio = audio;
     this.root = document.body;
+    // the menus are laid out for 1280 x 720 and up; in a smaller window
+    // everything scales down together so nothing falls off the screen
+    const fit = () => {
+      const z = Math.max(0.6, Math.min(1, innerWidth / 1280, innerHeight / 720));
+      const de = document.documentElement;
+      de.style.setProperty('--uiz', z.toFixed(3));
+      const w = innerWidth / z;
+      de.classList.toggle('ui-narrow', w <= 1180);
+      de.classList.toggle('ui-tiny', w <= 820);
+    };
+    fit();
+    addEventListener('resize', fit);
     this.focus = null; // {items, index}
     this.views = [];
     this.buildHud();
@@ -259,6 +274,7 @@ export class UI {
           <div class="t-foot">
             <button class="btn ghost" data-a="settings">${prompt('Esc', 'start')}<span>Settings</span></button>
             <button class="btn ghost" data-a="controls">${prompt('R', 'select')}<span>Controls</span></button>
+            ${DESKTOP ? '<button class="btn ghost" data-a="exit"><span>Quit game</span></button>' : ''}
           </div>
         </div>
         <div class="t-card">
@@ -293,7 +309,8 @@ export class UI {
     el.querySelectorAll('[data-a]').forEach((b) =>
       b.addEventListener('click', () => {
         this.audio.tick();
-        on[b.dataset.a]();
+        if (b.dataset.a === 'exit') DESKTOP.quit();
+        else on[b.dataset.a]();
       })
     );
     this.root.appendChild(el);
@@ -600,6 +617,7 @@ export class UI {
       ['Settings', on.settings],
       ['Controls', on.controls],
       ['Back to courses', on.quit],
+      ...(DESKTOP ? [['Quit to desktop', () => DESKTOP.quit()]] : []),
     ]);
   }
 
