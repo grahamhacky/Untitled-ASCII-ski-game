@@ -13,6 +13,7 @@ import { Atmosphere } from './atmosphere.js';
 import { Post } from './post.js';
 import { Rider } from './rider.js';
 import { Effects } from './fx.js';
+import { SpeedLines } from './speedlines.js';
 import { ChaseCam } from './camera.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -208,6 +209,7 @@ class Game {
     scene.add(carved);
     this.rider = new Rider(scene, course, this.riderOpts());
     this.fx = new Effects(scene, course, this.atmo, q);
+    this.speedLines = new SpeedLines(scene);
     this.skier = new Skier(course);
     this.scorer = new Scorer();
     this.applyGear(false);
@@ -253,7 +255,7 @@ class Game {
     const sk = this.skier;
     const v = sk.vel;
     const spd = Math.hypot(v.x, v.y, v.z);
-    const want = riding && !this.settings.noBlur ? clamp((spd - 9) / 22, 0, 1) : 0;
+    const want = riding && !this.settings.noBlur ? clamp((spd - 7) / 19, 0, 1) : 0;
     this.blurAmt = (this.blurAmt || 0) + (want - (this.blurAmt || 0)) * Math.min(1, dt * 4);
     const p = this._fp || (this._fp = new THREE.Vector3());
     if (spd > 0.5) p.set(v.x / spd, v.y / spd, v.z / spd).multiplyScalar(60).add(this.camera.position);
@@ -605,6 +607,10 @@ class Game {
     }
     this.flash = Math.max(0, this.flash - dt * 3);
     this.updateMotionBlur(dt);
+    if (this.speedLines && this.state !== 'paused') {
+      const on = (this.state === 'ride' || this.state === 'lift') && !this.settings.noBlur && this.skier.mode !== 'crash';
+      this.speedLines.update(dt, this.camera, this.skier.vel, on);
+    }
     this.post.draw(this.time, this.flash * 0.6);
     this.input.endFrame();
   }

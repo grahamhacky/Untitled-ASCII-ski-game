@@ -60,6 +60,11 @@ time, see a session summary (and keep riding from it), or start a new session.
 - **Camera.** Speed blur streams outward from where you are heading once you
   are going fast; a touch of lens fringing toward the corners, bloom, grain
   and vignette.
+- **Speed.** As you pick up speed the chase camera drops lower and tucks in
+  closer while the lens widens (up to about 78 degrees), it trails a little
+  when you accelerate, chatters with the snow under the skis at high speed,
+  banks into turns, and streaks of blown snow crystals rush past the lens.
+  Turning off motion blur (reduced motion) also turns off the streaks.
 
 ## Rider animation
 
@@ -71,6 +76,27 @@ legs that soak up the landing on a spring and bounce back; arms windmilling
 after a sketchy landing; a fist pump after a clean, big trick; pole plants on
 turn transitions; grabs that tweak harder the longer you hold them; and
 nose and tail presses that pivot the skis on their tips or tails.
+
+On top of the animation the upper body is physical: the chest, neck, head,
+shoulders, elbows and hands each hang off their animated pose on a damped
+spring and are thrown by sudden accelerations, so a landing snaps the head
+and shoulders down, a pop or a rail slam jolts the arms, and a sketchy
+landing throws the whole upper body around before the rider recovers.
+Steady loads such as a long carve are filtered out, and grabs hold the
+hands where they are.
+
+## Crashes
+
+Wipeouts are a full ragdoll: the body has real weight distribution (a heavy
+trunk, light hands, heavy boots), knees that only bend one way, a spine that
+folds forward more easily than back, and muscle tone that relaxes over the
+first second, so the rider tumbles like a body rather than a rope. The snow
+has sliding friction and a little bounce, a hard slam throws a bigger cloud,
+and the body collides with rails, boxes, tubes, logs, tree trunks and rocks.
+Riding into the side of a rail or a log below its top is a slam: the shins
+stop at the bar and the rest of the body pitches over it. Skis release and
+tumble on their own; a snowboard stays strapped on. The camera closes in on
+the wipeout and the speedometer follows the sliding body.
 
 ## Park and rider detail
 
@@ -89,7 +115,15 @@ nose and tail presses that pivot the skis on their tips or tails.
   pullover anorak (half zip, kangaroo pocket) or a quilted puffer; pants in
   regular, baggy or super-baggy fits that break over the boots in deep
   stacks; hood up or down; a vented helmet or a ribbed beanie; gloves instead
-  of mitts; an optional park pack. Cloth folds at the elbows, knees and hem.
+  of mitts; an optional park pack.
+- **Cloth.** Each fabric has its own weave in the lighting: brushed cotton
+  fleece with a soft nap that catches light at grazing angles, nylon
+  ripstop on the pants and shells, quilted baffles on the puffer and pebbled
+  grain on the leather mitts. Wrinkles follow the joints: bending a knee
+  bunches the back of the leg, bending an elbow folds the crook of the
+  sleeve, and crouching folds the front of the thighs and rolls the jacket
+  over the belly. Folds sit in their own shadow, and loose cloth swings on a
+  spring when you land, pop or change direction.
 - **Wind.** The pants and jacket react to the airflow from the rider's
   speed: the leeward side billows and the fabric ripples faster as you go
   quicker, in the air and on the snow.

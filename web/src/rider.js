@@ -399,8 +399,24 @@ const BONES = [
 const LIMITS = [
   [J.hipL, J.ftL, 0.5], [J.hipR, J.ftR, 0.5], [J.shL, J.haL, 0.35], [J.shR, J.haR, 0.35],
   [J.head, J.pelvis, 0.85], [J.ftL, J.ftR, 0.2], [J.knL, J.knR, 0.15],
+  // the spine folds forward more easily than back, and never through the legs
+  [J.chest, J.knL, 0.5], [J.chest, J.knR, 0.5], [J.head, J.ftL, 0.45], [J.head, J.ftR, 0.45],
+  [J.haL, J.hipL, 0.2], [J.haR, J.hipR, 0.2],
 ];
-const RADIUS = [0.14, 0.15, 0.08, 0.13, 0.08, 0.07, 0.06, 0.08, 0.07, 0.06, 0.1, 0.08, 0.08, 0.1, 0.08, 0.08];
+// muscle tone: at the moment of the crash the body is tense and only goes
+// limp over a second or so, so it tumbles as a body rather than a rope
+const TONE = [
+  [J.hipL, J.ftL], [J.hipR, J.ftR], [J.shL, J.haL], [J.shR, J.haR], [J.chest, J.head],
+  [J.pelvis, J.neck], [J.chest, J.elL], [J.chest, J.elR], [J.pelvis, J.knL], [J.pelvis, J.knR],
+];
+// contact radius of each joint: the body plus the loft of the baggy clothing
+const RADIUS = [0.19, 0.2, 0.1, 0.14, 0.12, 0.1, 0.07, 0.12, 0.1, 0.07, 0.15, 0.14, 0.11, 0.15, 0.14, 0.11];
+// inverse masses: the trunk carries the weight, hands and forearms are light,
+// boots are heavy
+const INV_MASS = [0.45, 0.5, 1.2, 1.1, 0.9, 1.5, 2.4, 0.9, 1.5, 2.4, 0.7, 1.0, 0.9, 0.7, 1.0, 0.9];
+// sliding friction of clothing on snow, and how much of a hit bounces back
+const MU_BODY = 0.5;
+const BOUNCE = 0.18;
 
 class Ragdoll {
   constructor(course) {
@@ -412,6 +428,7 @@ class Ragdoll {
     this.active = false;
     this.contact = 0;
     this.impacts = [];
+    this.n = new THREE.Vector3();
   }
 
   start(world, prev, dt, kick) {
@@ -425,9 +442,11 @@ class Ragdoll {
     });
     this.rest = BONES.map(([a, b]) => world[a].distanceTo(world[b]));
     this.limits = LIMITS.map(([a, b, k]) => world[a].distanceTo(world[b]) * k);
+    this.tone = TONE.map(([a, b]) => world[a].distanceTo(world[b]));
     // strapped to a board, the feet stay a board's width apart
     this.extra = (this.board ? [[J.ftL, J.ftR], [J.knL, J.ftR], [J.knR, J.ftL]] : []).map(([a, b]) => [a, b, world[a].distanceTo(world[b])]);
     this.t = 0;
+    this.hitT = 0;
   }
 
   addSki(a, b, vel) {
@@ -443,6 +462,83 @@ class Ragdoll {
     this.t += dt;
   }
 
+  // knees only bend one way: keep each knee in front of the line from hip to
+  // foot, where front is the way the pelvis faces
+  hinge(P, hip, kn, ft, fwd) {
+    const a = P[hip];
+    const b = P[ft];
+    const k = P[kn];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const L2 = dx * dx + dy * dy + dz * dz || 1e-6;
+    const t = ((k.x - a.x) * dx + (k.y - a.y) * dy + (k.z - a.z) * dz) / L2;
+    const mx = a.x + dx * t;
+    const my = a.y + dy * t;
+    const mz = a.z + dz * t;
+    const off = (k.x - mx) * fwd.x + (k.y - my) * fwd.y + (k.z - mz) * fwd.z;
+    if (off < 0.015) {
+      const push = 0.015 - off;
+      k.x += fwd.x * push * 0.7;
+      k.y += fwd.y * push * 0.7;
+      k.z += fwd.z * push * 0.7;
+      a.x -= fwd.x * push * 0.15;
+      a.y -= fwd.y * push * 0.15;
+      a.z -= fwd.z * push * 0.15;
+      b.x -= fwd.x * push * 0.15;
+      b.y -= fwd.y * push * 0.15;
+      b.z -= fwd.z * push * 0.15;
+    }
+  }
+
+  // push a point out of a capsule from a to b; returns the push normal or null
+  capsule(p, o, ax, ay, az, bx, by, bz, r) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const L2 = dx * dx + dy * dy + dz * dz || 1e-6;
+    const t = clamp(((p.x - ax) * dx + (p.y - ay) * dy + (p.z - az) * dz) / L2, 0, 1);
+    const cx = ax + dx * t;
+    const cy = ay + dy * t;
+    const cz = az + dz * t;
+    const ex = p.x - cx;
+    const ey = p.y - cy;
+    const ez = p.z - cz;
+    const d = Math.hypot(ex, ey, ez);
+    if (d >= r || d < 1e-5) return false;
+    const nx = ex / d;
+    const ny = ey / d;
+    const nz = ez / d;
+    p.x = cx + nx * r;
+    p.y = cy + ny * r;
+    p.z = cz + nz * r;
+    this.collide(p, o, nx, ny, nz, 0.45);
+    return true;
+  }
+
+  // a contact: kill the velocity into the surface (with a little bounce) and
+  // slow the sliding part by Coulomb friction
+  collide(p, o, nx, ny, nz, mu) {
+    const vx = p.x - o.x;
+    const vy = p.y - o.y;
+    const vz = p.z - o.z;
+    const vn = vx * nx + vy * ny + vz * nz;
+    if (vn >= 0) return 0;
+    let tx = vx - vn * nx;
+    let ty = vy - vn * ny;
+    let tz = vz - vn * nz;
+    const vt = Math.hypot(tx, ty, tz);
+    const slow = vt > 1e-7 ? Math.max(0, 1 - (mu * -vn) / vt) : 0;
+    tx *= slow;
+    ty *= slow;
+    tz *= slow;
+    const nvn = -vn * BOUNCE;
+    o.x = p.x - (tx + nx * nvn);
+    o.y = p.y - (ty + ny * nvn);
+    o.z = p.z - (tz + nz * nvn);
+    return -vn * 120;
+  }
+
   tick(h) {
     const c = this.course;
     const g = -9.81 * h * h;
@@ -451,44 +547,114 @@ class Ragdoll {
     for (let i = 0; i < P.length; i++) {
       const p = P[i];
       const o = O[i];
-      const vx = (p.x - o.x) * 0.998;
-      const vy = (p.y - o.y) * 0.998;
-      const vz = (p.z - o.z) * 0.998;
+      // air drag on a tumbling body is small; most of the slowing is the snow
+      const vx = (p.x - o.x) * 0.999;
+      const vy = (p.y - o.y) * 0.999;
+      const vz = (p.z - o.z) * 0.999;
       o.copy(p);
       p.x += vx;
       p.y += vy + g;
       p.z += vz;
     }
+    const toneK = 0.35 * Math.exp(-this.t / 0.7);
+    // the way the pelvis faces, for the knee hinges
+    const fwd = this.n;
+    {
+      const hl = P[J.hipL];
+      const hr = P[J.hipR];
+      const ch = P[J.chest];
+      const pe = P[J.pelvis];
+      const ax = hl.x - hr.x;
+      const ay = hl.y - hr.y;
+      const az = hl.z - hr.z;
+      const ux = ch.x - pe.x;
+      const uy = ch.y - pe.y;
+      const uz = ch.z - pe.z;
+      // across x up, pointing out of the rider's front
+      fwd.set(ay * uz - az * uy, az * ux - ax * uz, ax * uy - ay * ux).normalize();
+    }
+    // nearby rails and props, gathered once per tick
+    const s = -P[J.pelvis].z;
+    const rails = this.railsNear || (this.railsNear = []);
+    rails.length = 0;
+    for (const r of c.rails) if (s > r.s0 - 4 && s < r.s1 + 4) rails.push(r);
+    const props = c.propsNear ? c.propsNear(P[J.pelvis].z) : [];
     for (let it = 0; it < 8; it++) {
       for (let b = 0; b < BONES.length; b++) {
         const [i, j] = BONES[b];
-        satisfy(P[i], P[j], this.rest[b], 1);
+        satisfyW(P[i], P[j], this.rest[b], INV_MASS[i], INV_MASS[j], 1);
       }
-      for (const [i, j, r] of this.extra) satisfy(P[i], P[j], r, 1);
+      for (const [i, j, r] of this.extra) satisfyW(P[i], P[j], r, INV_MASS[i], INV_MASS[j], 1);
       for (let l = 0; l < LIMITS.length; l++) {
         const [i, j] = LIMITS[l];
         const d = P[i].distanceTo(P[j]);
-        if (d < this.limits[l]) satisfy(P[i], P[j], this.limits[l], 1);
+        if (d < this.limits[l]) satisfyW(P[i], P[j], this.limits[l], INV_MASS[i], INV_MASS[j], 1);
+      }
+      if (toneK > 0.01) {
+        for (let l = 0; l < TONE.length; l++) {
+          const [i, j] = TONE[l];
+          satisfyW(P[i], P[j], this.tone[l], INV_MASS[i], INV_MASS[j], toneK);
+        }
+      }
+      this.hinge(P, J.hipL, J.knL, J.ftL, fwd);
+      this.hinge(P, J.hipR, J.knR, J.ftR, fwd);
+      // rails, boxes, tubes and logs: a body slammed onto one hangs on it
+      for (const r of rails) {
+        const rr = Math.max(0.05, r.halfW * 0.85);
+        for (const g of r.segs) {
+          for (let i = 0; i < P.length; i++) {
+            if (this.capsule(P[i], O[i], g.a.x, g.a.y - (r.halfW > 0.1 ? 0.06 : 0), g.a.z, g.b.x, g.b.y - (r.halfW > 0.1 ? 0.06 : 0), g.b.z, rr + RADIUS[i] * 0.75) && it === 0) this.hitT = 0.25;
+          }
+        }
+      }
+      // tree trunks and rocks
+      for (const { o: q, kind } of props) {
+        for (let i = 0; i < P.length; i++) {
+          const p = P[i];
+          if (kind === 'tree') {
+            const tr = q.radius * 0.38 + RADIUS[i];
+            if (p.y > q.y + 6 * q.s) continue;
+            const dx = p.x - q.x;
+            const dz = p.z - q.z;
+            const d = Math.hypot(dx, dz);
+            if (d < tr && d > 1e-4) {
+              p.x = q.x + (dx / d) * tr;
+              p.z = q.z + (dz / d) * tr;
+              this.collide(p, O[i], dx / d, 0, dz / d, 0.6);
+            }
+          } else if (kind === 'rock') {
+            const cy = q.y + 0.25 * q.s;
+            const rr = q.radius * 0.85 + RADIUS[i];
+            const dx = p.x - q.x;
+            const dy = p.y - cy;
+            const dz = p.z - q.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < rr && d > 1e-4) {
+              p.x = q.x + (dx / d) * rr;
+              p.y = cy + (dy / d) * rr;
+              p.z = q.z + (dz / d) * rr;
+              this.collide(p, O[i], dx / d, dy / d, dz / d, 0.5);
+            }
+          }
+        }
       }
       // the snow
       let contact = 0;
       for (let i = 0; i < P.length; i++) {
         const p = P[i];
-        const gh = c.H(p.x, p.z) + RADIUS[i] * 0.7;
+        const gh = c.H(p.x, p.z) + RADIUS[i] * 0.85;
         if (p.y < gh) {
-          const pen = gh - p.y;
           p.y = gh;
-          // friction: pull the old position toward the new one along the surface
-          const o = O[i];
-          const k = 0.12 + pen * 2;
-          o.x = lerp(o.x, p.x, clamp(k, 0, 0.6));
-          o.z = lerp(o.z, p.z, clamp(k, 0, 0.6));
-          const vy = p.y - o.y;
-          if (vy > 0) o.y = p.y - vy * 0.2;
+          const nrm = c.normal(p.x, p.z, this.nTmp || (this.nTmp = { x: 0, y: 1, z: 0 }));
+          const hit = this.collide(p, O[i], nrm.x, nrm.y, nrm.z, MU_BODY);
+          // ploughing through the snow bleeds off speed as well
+          O[i].x = p.x - (p.x - O[i].x) * 0.993;
+          O[i].z = p.z - (p.z - O[i].z) * 0.993;
           contact++;
-          if (it === 0) {
-            const sp = Math.hypot(p.x - o.x, p.z - o.z) / (1 / 120);
-            if (sp > 4 && Math.random() < 0.08) this.impacts.push(p.clone());
+          if (it === 0 && hit > 3.5 && (i === J.pelvis || i === J.chest || i === J.head || Math.random() < 0.25)) this.impacts.push({ p: p.clone(), v: hit });
+          else if (it === 0) {
+            const sp = Math.hypot(p.x - O[i].x, p.z - O[i].z) * 120;
+            if (sp > 4 && Math.random() < 0.06) this.impacts.push({ p: p.clone(), v: 0 });
           }
         }
       }
@@ -514,11 +680,8 @@ class Ragdoll {
           const gh = c.H(p.x, p.z) + 0.03;
           if (p.y < gh) {
             p.y = gh;
-            const o = s.o[i];
-            o.x = lerp(o.x, p.x, 0.06);
-            o.z = lerp(o.z, p.z, 0.06);
-            const vy = p.y - o.y;
-            if (vy > 0) o.y = p.y - vy * 0.3;
+            const nrm = c.normal(p.x, p.z, this.nTmp || (this.nTmp = { x: 0, y: 1, z: 0 }));
+            this.collide(p, s.o[i], nrm.x, nrm.y, nrm.z, 0.12);
           }
         }
       }
@@ -546,6 +709,124 @@ function satisfy(a, b, rest, stiff) {
   b.z -= dz * diff;
 }
 
+// the same with masses: the lighter end moves more
+function satisfyW(a, b, rest, wa, wb, stiff) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  const d = Math.hypot(dx, dy, dz) || 1e-6;
+  const k = ((d - rest) / d / (wa + wb)) * stiff;
+  a.x += dx * k * wa;
+  a.y += dy * k * wa;
+  a.z += dz * k * wa;
+  b.x -= dx * k * wb;
+  b.y -= dy * k * wb;
+  b.z -= dz * k * wb;
+}
+
+// --- the physical layer ----------------------------------------------------------
+// While riding, the upper body is not pinned to the animation: each joint hangs
+// off its animated target on a damped spring and is pushed by the target's
+// sudden accelerations, so landings, pops, rail slams and edge catches throw
+// the chest, head and arms around with real inertia before the muscles (the
+// springs) pull them back. Steady loads like a long carve are filtered out.
+// [joint, natural frequency (rad/s), damping ratio, max offset (m)]
+const FOLLOW = [
+  [J.chest, 17, 0.62, 0.07],
+  [J.neck, 15, 0.55, 0.09],
+  [J.head, 12, 0.5, 0.12],
+  [J.shL, 15, 0.58, 0.08],
+  [J.shR, 15, 0.58, 0.08],
+  [J.elL, 11, 0.45, 0.14],
+  [J.elR, 11, 0.45, 0.14],
+  [J.haL, 9, 0.4, 0.2],
+  [J.haR, 9, 0.4, 0.2],
+];
+// parent of each followed joint, to keep bone lengths
+const CHAIN = [
+  [J.pelvis, J.chest], [J.chest, J.neck], [J.neck, J.head],
+  [J.chest, J.shL], [J.chest, J.shR], [J.shL, J.elL], [J.elL, J.haL], [J.shR, J.elR], [J.elR, J.haR],
+];
+
+class Physical {
+  constructor() {
+    this.e = Array.from({ length: NJ }, () => new THREE.Vector3()); // offset from target
+    this.ev = Array.from({ length: NJ }, () => new THREE.Vector3()); // its velocity
+    this.pt = Array.from({ length: NJ }, () => new THREE.Vector3()); // last target
+    this.tv = Array.from({ length: NJ }, () => new THREE.Vector3()); // target velocity
+    this.slowA = Array.from({ length: NJ }, () => new THREE.Vector3()); // steady accel
+    this.len = new Float32Array(CHAIN.length);
+    this.ok = false;
+    this.a = new THREE.Vector3();
+    this.kick = 0;
+  }
+
+  reset(W) {
+    for (let i = 0; i < NJ; i++) {
+      this.e[i].set(0, 0, 0);
+      this.ev[i].set(0, 0, 0);
+      this.pt[i].copy(W[i]);
+      this.tv[i].set(0, 0, 0);
+      this.slowA[i].set(0, 0, 0);
+    }
+    this.ok = true;
+  }
+
+  // W holds the animated targets on entry and the physical joints on exit.
+  // gain scales how hard accelerations push (lower in the air, where the
+  // rider holds the body on purpose); handHold pins the hands for grabs.
+  step(W, dt, gain, handHold) {
+    if (!this.ok || dt <= 0) return this.reset(W);
+    // a teleport (respawn, the lift) snaps back to the animation
+    if (W[J.pelvis].distanceToSquared(this.pt[J.pelvis]) > 4) return this.reset(W);
+    for (let c = 0; c < CHAIN.length; c++) this.len[c] = W[CHAIN[c][0]].distanceTo(W[CHAIN[c][1]]);
+    const a = this.a;
+    const sub = Math.max(1, Math.ceil(dt * 240));
+    const h = dt / sub;
+    const kick = this.kick;
+    this.kick = 0;
+    for (const [j, w, z, max] of FOLLOW) {
+      const nv = W[j].clone().sub(this.pt[j]).divideScalar(dt);
+      a.subVectors(nv, this.tv[j]).divideScalar(dt);
+      this.tv[j].copy(nv);
+      this.pt[j].copy(W[j]);
+      // high-pass: only sudden changes push the body; a held carve or a
+      // long fall does not
+      this.slowA[j].lerp(a, 1 - Math.exp(-dt / 0.22));
+      a.sub(this.slowA[j]);
+      if (a.lengthSq() > 2500 * 2500) a.setLength(2500);
+      let g = gain;
+      if (j === J.haL || j === J.haR || j === J.elL || j === J.elR) g *= 1 - handHold * (j === J.haL || j === J.haR ? 1 : 0.6);
+      a.multiplyScalar(-g);
+      const e = this.e[j];
+      const v = this.ev[j];
+      // an impact: the trunk and head are thrown down at once
+      if (kick) v.y -= kick * (j === J.head ? 1 : j === J.neck ? 0.8 : j === J.chest ? 0.55 : 0.35);
+      for (let k = 0; k < sub; k++) {
+        // semi-implicit Euler on the damped spring
+        v.x += (a.x - w * w * e.x - 2 * z * w * v.x) * h;
+        v.y += (a.y - w * w * e.y - 2 * z * w * v.y) * h;
+        v.z += (a.z - w * w * e.z - 2 * z * w * v.z) * h;
+        e.x += v.x * h;
+        e.y += v.y * h;
+        e.z += v.z * h;
+      }
+      if (e.length() > max) {
+        e.setLength(max);
+        v.multiplyScalar(0.5);
+      }
+      W[j].add(e);
+    }
+    // restore bone lengths down each chain so the skeleton stays whole
+    for (let c = 0; c < CHAIN.length; c++) {
+      const [p, q] = CHAIN[c];
+      const d = W[q].clone().sub(W[p]);
+      const L = d.length() || 1e-6;
+      W[q].copy(W[p]).addScaledVector(d, this.len[c] / L);
+    }
+  }
+}
+
 // --- the rider -------------------------------------------------------------------
 
 export class Rider {
@@ -561,6 +842,7 @@ export class Rider {
     this.prevWorld = Array.from({ length: NJ }, () => new THREE.Vector3());
     this.body = new THREE.Matrix4();
     this.ragdoll = new Ragdoll(course);
+    this.phys = new Physical();
     this.mode = 'anim';
     // smoothed pose state
     this.s = {
@@ -570,6 +852,7 @@ export class Rider {
       // one-shot and secondary motion
       pop: 0, landX: 0, landV: 0, flail: 0, flailT: 0, cheer: 0, cheerSide: -1, twist: 0,
       headP: 0, plantL: 0, plantR: 0, lastEdge: 0, press: 0, grabHeld: 0, prep: 0, idle: 0, railHop: 0,
+      stumble: 0,
     };
     this.buildMeshes(Rider.config(opts));
     this.tmp = { q: new THREE.Quaternion(), m: new THREE.Matrix4(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3() };
@@ -775,9 +1058,12 @@ export class Rider {
         // the legs soak up the hit and spring back
         S.landV -= 1.1 + Math.min(e.impact, 14) * 0.26;
         S.prep = 0;
+        // the head and shoulders keep going down a moment after the legs stop
+        this.phys.kick += 0.1 + Math.min(e.impact, 14) * 0.03;
         if (e.quality === 'sketchy') {
           S.flail = 1;
           S.flailT = 0;
+          S.stumble = 1;
         }
         const a = e.air;
         const big = a.time > 0.9 && (Math.abs(a.spin) > 5 || Math.abs(a.flip) > 5 || a.grabs.length > 0);
@@ -790,6 +1076,7 @@ export class Rider {
       case 'railOn':
         S.landV -= 1.2;
         S.railHop = 1;
+        this.phys.kick += 0.35;
         break;
       case 'railOff':
         S.pop = 0.5;
@@ -821,6 +1108,7 @@ export class Rider {
       this.ragdoll.active = false;
       this.ragdoll.skis = [];
       sk.ragdollDriven = false;
+      this.phys.ok = false;
     }
 
     const air = sk.mode === 'air';
@@ -963,6 +1251,11 @@ export class Rider {
     this.bodyQuat = q;
 
     for (let i = 0; i < NJ; i++) this.world[i].copy(this.local[i]).applyMatrix4(M);
+    // the physical layer: inertia on the upper body. Strongest on the snow
+    // and after a sketchy landing, held back in the air and in grabs.
+    S.stumble = Math.max(0, S.stumble - dt * 1.6);
+    const gain = (air ? 0.05 : rail ? 0.16 : 0.12) * (1 + S.stumble * 1.8);
+    this.phys.step(this.world, dt, gain, Math.max(S.grabAmt, S.rail * 0.3, S.plantL, S.plantR));
     this.placeParts();
     this.updateWind(dt, time);
     this.placePoles(q);
@@ -1326,12 +1619,42 @@ export class Rider {
 
   // airflow over the body from how fast the hips are moving, smoothed
   updateWind(dt, time) {
-    if (!this.windV) this.windV = new THREE.Vector3();
+    if (!this.windV) {
+      this.windV = new THREE.Vector3();
+      this.hipV = new THREE.Vector3();
+      this.sway = new THREE.Vector3();
+      this.swayV = new THREE.Vector3();
+      this.swayA = new THREE.Vector3();
+    }
     if (dt > 0) {
       const v = this.tmp.v.subVectors(this.prevWorld[J.pelvis], this.world[J.pelvis]).divideScalar(dt);
-      if (v.lengthSq() < 60 * 60) this.windV.lerp(v, 1 - Math.exp(-8 * dt));
+      if (v.lengthSq() < 60 * 60) {
+        this.windV.lerp(v, 1 - Math.exp(-8 * dt));
+        // loose cloth swings on a soft spring driven by the hips' acceleration
+        // (the velocity here is the airflow, the reverse of the motion)
+        const acc = this.swayA.subVectors(this.hipV, v).divideScalar(dt);
+        this.hipV.copy(v);
+        if (acc.lengthSq() > 400 * 400) acc.setLength(400);
+        const w = 12;
+        const z = 0.32;
+        const sub = Math.max(1, Math.ceil(dt * 240));
+        const h = dt / sub;
+        for (let k = 0; k < sub; k++) {
+          this.swayV.x += (-acc.x * 0.22 - w * w * this.sway.x - 2 * z * w * this.swayV.x) * h;
+          this.swayV.y += (-acc.y * 0.22 - w * w * this.sway.y - 2 * z * w * this.swayV.y) * h;
+          this.swayV.z += (-acc.z * 0.22 - w * w * this.sway.z - 2 * z * w * this.swayV.z) * h;
+          this.sway.addScaledVector(this.swayV, h);
+        }
+        if (this.sway.length() > 0.06) {
+          this.sway.setLength(0.06);
+          this.swayV.multiplyScalar(0.6);
+        }
+      } else {
+        this.hipV.set(0, 0, 0);
+      }
     }
     this.figure.setWind(this.windV, time);
+    this.figure.setSway(this.sway);
   }
 
   placeSkis() {
@@ -1407,10 +1730,15 @@ export class Rider {
     const axis = new THREE.Vector3(R(), 0.2 * R(), R()).normalize();
     const spin = 2 + Math.min(6, v.length() * 0.25);
     const pelvis = this.world[J.pelvis];
-    const prev = this.world.map((p) => {
+    // a rail slam stops the shins dead at the bar while the rest keeps going,
+    // so the body pitches over it
+    const legs = new Set([J.hipL, J.hipR, J.knL, J.knR, J.ftL, J.ftR]);
+    const slam = c.kind === 'rail';
+    const prev = this.world.map((p, i) => {
       const r = p.clone().sub(pelvis);
-      const tang = new THREE.Vector3().crossVectors(axis, r).multiplyScalar(spin);
-      return p.clone().sub(v.clone().add(tang).multiplyScalar(dt));
+      const tang = new THREE.Vector3().crossVectors(axis, r).multiplyScalar(slam ? spin * 0.3 : spin);
+      const vi = slam && legs.has(i) ? v.clone().multiplyScalar(i === J.hipL || i === J.hipR ? 0.55 : 0.1) : v;
+      return p.clone().sub(vi.clone().add(tang).multiplyScalar(dt));
     });
     this.ragdoll.start(this.world, prev, dt, new THREE.Vector3(R() * 0.8, 0.8, R() * 0.8));
     this.ragdoll.skis = [];

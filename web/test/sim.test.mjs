@@ -25,7 +25,9 @@ for (const def of COURSES) {
     if (f.type !== 'jump' && f.type !== 'gap' && f.type !== 'cliff') continue;
     for (const runIn of [45, 80]) {
       const sk = new Skier(c);
-      const s0 = Math.max(4, f.s - runIn);
+      let s0 = Math.max(4, f.s - runIn);
+      // never start underneath a rail in the same lane
+      for (const r of c.rails) if (Math.abs(r.v - f.v) < 2 && s0 > r.s0 - 3 && s0 < r.s1 + 1) s0 = r.s1 + 1.5;
       sk.reset(s0, f.v, 10);
       let landed = null, maxAir = 0, crash = null, vLip = 0;
       for (let i = 0; i < 120 * 14 && sk.s < f.s + (f.u1 || 20) + 40; i++) {

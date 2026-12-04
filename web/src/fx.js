@@ -740,9 +740,11 @@ export class Effects {
     }
     // crash: puffs where the body hits, lumps thrown up, and a trench where it slides
     if (rider.mode === 'ragdoll') {
-      for (const p of rider.takeImpacts()) {
-        this.burst(p, 10, 2.5, 2.5, 0.14, true);
-        this.throwClods(p, 4, 0, 0, 2.5, 3, 0.04);
+      for (const { p, v } of rider.takeImpacts()) {
+        // a hard slam throws a bigger cloud and more lumps
+        const k = Math.min(1, v / 9);
+        this.burst(p, 10 + Math.round(k * 22), 2.5 + k * 3, 2.5 + k * 2, 0.14 + k * 0.08, true);
+        this.throwClods(p, 4 + Math.round(k * 8), 0, 0, 2.5 + k * 2, 3, 0.04);
       }
       const P = rider.world[0];
       const pv = rider.prevWorld[0];

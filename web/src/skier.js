@@ -792,6 +792,7 @@ export class Skier {
   // --- collisions, crashes, respawn -------------------------------------------
 
   checkProps() {
+    if (this.checkRailHit()) return;
     const c = this.course;
     const p = this.pos;
     for (const { o, kind } of c.propsNear(p.z)) {
@@ -806,6 +807,34 @@ export class Skier {
         return this.doCrash('rock', 'Hit a rock');
       }
     }
+  }
+
+  // running into a rail, box or log below its top (not riding onto it) is a
+  // slam: the body hits the bar and goes over it
+  checkRailHit() {
+    if (this.railCD > 0 || this.speed < 3) return false;
+    const c = this.course;
+    const p = this.pos;
+    const s = -p.z;
+    for (const r of c.rails) {
+      if (s < r.s0 - 1 || s > r.s1 + 1) continue;
+      for (const g of r.segs) {
+        const hx = g.b.x - g.a.x;
+        const hz = g.b.z - g.a.z;
+        const t = ((p.x - g.a.x) * hx + (p.z - g.a.z) * hz) / (hx * hx + hz * hz);
+        if (t < 0 || t > 1) continue;
+        const qx = g.a.x + hx * t;
+        const qz = g.a.z + hz * t;
+        const qy = g.a.y + (g.b.y - g.a.y) * t;
+        if (Math.hypot(p.x - qx, p.z - qz) > r.halfW + 0.1) continue;
+        const above = qy - p.y;
+        if (above > 0.34 && above < 1.3) {
+          this.doCrash('rail', r.kind === 'log' ? 'Hit the log' : 'Slammed the rail');
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   doCrash(kind, reason, air = null) {
@@ -839,6 +868,20 @@ export class Skier {
         C.vel.z *= 0.96;
         C.vel.y = 0;
       }
+    }
+    // the speedometer (and anything reading the velocity) follows the
+    // sliding body, not the speed at the moment of the crash
+    if (this.ragdollDriven && dt > 0) {
+      if (C.last) {
+        const k = Math.min(1, dt * 6);
+        const vx = (this.pos.x - C.last.x) / dt;
+        const vy = (this.pos.y - C.last.y) / dt;
+        const vz = (this.pos.z - C.last.z) / dt;
+        if (vx * vx + vy * vy + vz * vz < 80 * 80) {
+          this.vel = { x: this.vel.x + (vx - this.vel.x) * k, y: this.vel.y + (vy - this.vel.y) * k, z: this.vel.z + (vz - this.vel.z) * k };
+        }
+      }
+      C.last = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
     }
     if (C.t > 3.2 || (C.t > 1.0 && inp.jumpPressed)) this.respawn();
   }

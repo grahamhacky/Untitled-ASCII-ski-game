@@ -21,6 +21,7 @@ const sstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 const bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 // piecewise-linear lookup in a table of [key, ...values]
 function table(rows, k) {
@@ -152,6 +153,8 @@ function loft(o) {
   const sIdx = [];
   const sW = [];
   const loose = [];
+  const fold = [];
+  const crease = [];
   const c = new THREE.Vector3();
   const c0 = new THREE.Vector3();
   const c1 = new THREE.Vector3();
@@ -187,6 +190,12 @@ function loft(o) {
       const w = o.weights(d, t, a, p);
       pushWeights(sIdx, sW, w);
       loose.push(o.loose ? o.loose(d, t, a, p) : 0);
+      // bend-driven wrinkles: [joint channel, weight, wave phase, unused]
+      const f = o.fold ? o.fold(d, t, a, p) : null;
+      if (f) fold.push(f[0], f[1], f[2], 0);
+      else fold.push(0, 0, 0, 0);
+      // static folds turned inward sit in their own shadow
+      crease.push(clamp01(-disp / 0.014));
     }
   }
   const idx = [];
@@ -206,6 +215,8 @@ function loft(o) {
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sIdx, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sW, 4));
   g.setAttribute('aLoose', new THREE.Float32BufferAttribute(loose, 1));
+  g.setAttribute('aFold', new THREE.Float32BufferAttribute(fold, 4));
+  g.setAttribute('aCrease', new THREE.Float32BufferAttribute(crease, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
   // make sure the outside is the front face
@@ -249,8 +260,10 @@ function rigid(geo, bone, restM) {
   g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   g.setAttribute('aLoose', new THREE.BufferAttribute(new Float32Array(n), 1));
+  g.setAttribute('aFold', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+  g.setAttribute('aCrease', new THREE.BufferAttribute(new Float32Array(n), 1));
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aLoose'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aLoose', 'aFold', 'aCrease'].includes(k)) g.deleteAttribute(k);
   return g;
 }
 
@@ -645,8 +658,21 @@ function clothMaterial(params, wind, key) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind.uWind;
     sh.uniforms.uTime = wind.uTime;
+    sh.uniforms.uBend = wind.uBend;
+    sh.uniforms.uSway = wind.uSway;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aLoose;\nuniform vec3 uWind;\nuniform float uTime;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aLoose;
+attribute vec4 aFold;
+attribute float aCrease;
+uniform vec3 uWind;
+uniform float uTime;
+uniform float uBend[6];
+uniform vec3 uSway;
+varying float vShade;`
+      )
       .replace(
         '#include <skinning_vertex>',
         `#include <skinning_vertex>
@@ -666,8 +692,32 @@ function clothMaterial(params, wind, key) {
   off += nrm * (flap - 0.5) * 0.01 * k;
   // a little movement even standing still
   off += nrm * sin(uTime * 1.7 + transformed.y * 6.0) * 0.0025;
+  // the loose cloth lags the body: it swings on a spring driven by how the
+  // rider speeds up, slows down and lands
+  off += uSway;
   transformed += off * aLoose;
+  // wrinkles that come and go with the joints: bending an elbow, knee or hip
+  // bunches the cloth on the inside of the bend into deep folds
+  int ch = int(aFold.x + 0.5);
+  float bend = ch == 0 ? uBend[0] : ch == 1 ? uBend[1] : ch == 2 ? uBend[2] : ch == 3 ? uBend[3] : ch == 4 ? uBend[4] : uBend[5];
+  float fw = aFold.y * bend;
+  float wave = sin(aFold.z);
+  // sharp troughs, rounded crests, as fabric folds
+  float fold = wave > 0.0 ? wave : -pow(-wave, 0.6);
+  transformed += nrm * fold * fw * 0.014;
+  vShade = clamp(aCrease * 0.85 + max(-fold, 0.0) * fw * 1.25, 0.0, 1.0) - max(fold, 0.0) * fw * 0.12;
 }`
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vShade;')
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+  // fold cavities: less sky and bounce light reach into a crease
+  float creaseAO = 1.0 - clamp(vShade, -0.2, 1.0) * 0.42;
+  reflectedLight.indirectDiffuse *= creaseAO;
+  reflectedLight.directDiffuse *= mix(1.0, creaseAO, 0.55);
+  reflectedLight.indirectSpecular *= creaseAO;`
       );
   };
   m.customProgramCacheKey = () => 'senje-cloth-' + key;
@@ -731,37 +781,40 @@ export function createBody(J, look) {
   });
   const skeleton = new THREE.Skeleton(bones, restM.map((m) => m.clone().invert()));
 
-  const wind = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 } };
-  const twill = (rep, k = 0.35) => {
-    const t = fabricNormal('twill').clone();
+  const wind = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBend: { value: new Float32Array(6) }, uSway: { value: new THREE.Vector3() } };
+  const twill = (rep, k = 0.35, kind = 'twill') => {
+    const t = fabricNormal(kind).clone();
     t.repeat.set(rep[0], rep[1]);
     t.needsUpdate = true;
     return { normalMap: t, normalScale: new THREE.Vector2(k, k) };
   };
-  const shell = (map, rep, rough, key) =>
+  // fabric by cut: brushed cotton fleece has a soft nap that catches light
+  // at grazing angles; nylon shells are a tighter weave with a faint sheen
+  const shell = (map, rep, rough, key, kind = 'twill', fleece = false) =>
     clothMaterial(
       {
         color: 0xffffff,
         map,
         roughness: rough,
         metalness: 0,
-        sheen: 0.35,
-        sheenRoughness: 0.75,
-        sheenColor: new THREE.Color(0xffffff).multiplyScalar(0.25),
+        sheen: fleece ? 0.85 : 0.35,
+        sheenRoughness: fleece ? 0.92 : 0.75,
+        sheenColor: fleece ? new THREE.Color(look.jacket).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(0.55) : new THREE.Color(0xffffff).multiplyScalar(0.25),
         side: THREE.DoubleSide,
-        ...twill(rep),
+        ...twill(rep, fleece ? 0.55 : kind === 'ripstop' ? 0.16 : 0.35, kind),
       },
       wind,
       key
     );
+  const jk = C.puff ? 'quilt' : C.fleece ? 'fleece' : 'ripstop';
   const M = {
-    jacket: shell(jacketMap(o), [10, 10], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'jacket'),
-    sleeve: shell(sleeveMap(o), [6, 10], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'sleeve'),
-    pants: shell(pantsMap(o), [6, 14], 0.86, 'pants'),
+    jacket: shell(jacketMap(o), C.puff ? [10, 10] : C.fleece ? [7, 7] : [16, 16], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'jacket', C.puff ? 'twill' : jk, !!C.fleece),
+    sleeve: shell(sleeveMap(o), C.puff ? [6, 10] : C.fleece ? [4, 7] : [9, 16], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'sleeve', C.puff ? 'twill' : jk, !!C.fleece),
+    pants: shell(pantsMap(o), [12, 26], 0.82, 'pants', 'ripstop'),
     gaiter: clothMaterial({ color: 0x2a2d33, roughness: 0.95, ...twill([8, 3], 0.4) }, wind, 'gaiter'),
     glove:
       look.hands === 'mitts'
-        ? new THREE.MeshPhysicalMaterial({ map: mittMap(look.gloves), roughness: 0.62, sheen: 0.25, sheenRoughness: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.7 })
+        ? new THREE.MeshPhysicalMaterial({ map: mittMap(look.gloves), roughness: 0.62, sheen: 0.25, sheenRoughness: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.7, ...twill([3, 3], 0.5, 'leather') })
         : new THREE.MeshPhysicalMaterial({ color: look.gloves, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.6 }),
     knitCuff: new THREE.MeshPhysicalMaterial({ color: 0x15161a, roughness: 1, sheen: 0.4, ...twill([18, 3], 1) }),
     knit: new THREE.MeshPhysicalMaterial({ color: look.headColor, roughness: 1, sheen: 0.6, sheenRoughness: 0.9, sheenColor: new THREE.Color(look.headColor).lerp(new THREE.Color(0xffffff), 0.3), ...twill([24, 8], 0.9) }),
@@ -876,6 +929,17 @@ export function createBody(J, look) {
           return F.lo * (0.35 + 0.65 * sstep(0.7, 0.1, y)) * (0.75 + 0.25 * Math.max(0, -Math.cos(a))) * sstep(1.0, 0.85, y);
         },
         uvV: (d, t, p) => (p.y - F.hem) / (1.02 - F.hem),
+        // bending the knee bunches the back of the leg; flexing at the hip
+        // folds the front of the thigh into the crotch
+        fold: (d, t, a, p) => {
+          const y = p.y;
+          const back = Math.max(0, -Math.cos(a));
+          const front = Math.max(0, Math.cos(a));
+          const kw = bump(y, 0.5, 0.085) * (0.35 + 0.9 * back) * (0.8 + 0.25 * F.st);
+          const hw = bump(y, 0.9, 0.07) * (0.15 + 0.85 * front) * (0.8 + 0.2 * F.st);
+          const phase = y * 150 + Math.sin(a * 2 + sgn) * 1.8 + a * 0.6;
+          return kw >= hw ? [sgn > 0 ? 2 : 3, kw, phase] : [sgn > 0 ? 4 : 5, hw, y * 110 + a * 1.5];
+        },
       });
       add(leg, M.pants);
     }
@@ -942,6 +1006,12 @@ export function createBody(J, look) {
       },
       loose: (d, t, a, p) => (C.puff ? 0.08 : 0.18) + (C.puff ? 0.3 : 0.75) * sstep(1.0, hemY, p.y),
       uvV: (d, t, p) => (p.y - hemY) / (1.555 - hemY),
+      // crouching rolls the front of the jacket over the belly
+      fold: (d, t, a, p) => {
+        const front = Math.max(0, Math.cos(a));
+        const w = bump(p.y, 1.0, 0.09) * (0.1 + 0.9 * front) * (C.puff ? 0.5 : 0.9);
+        return [p.x > 0 ? 4 : 5, w, p.y * 95 + Math.sin(a * 3) * 1.2];
+      },
     });
     add(torso, M.jacket);
 
@@ -1018,6 +1088,12 @@ export function createBody(J, look) {
           return [[B.chest, chest], [up, (1 - ew) * (1 - chest)], [fo, ew * (1 - chest)]];
         },
         loose: (d) => (C.puff ? 0.12 : 0.22) + 0.4 * sstep(dElbow, dWrist, d),
+        // the crook of the elbow folds hard when the arm bends
+        fold: (d, t, a) => {
+          const inner = Math.max(0, Math.cos(a));
+          const w = bump(d, dElbow, 0.075) * (0.3 + 0.9 * inner) * (C.puff ? 0.6 : 1);
+          return [sgn > 0 ? 0 : 1, w, d * 170 + Math.sin(a * 2) * 1.6];
+        },
       });
       add(sleeve, M.sleeve);
     }
@@ -1305,6 +1381,20 @@ export function createBody(J, look) {
     meshes,
     materials: Object.values(M),
     pose(W) {
+      // how far each joint is bent, 0 straight to 1 fully folded
+      const bendAt = (a, b, c, lo, hi) => {
+        _x.subVectors(W[a], W[b]).normalize();
+        _y.subVectors(W[c], W[b]).normalize();
+        const ang = Math.acos(Math.max(-1, Math.min(1, _x.dot(_y))));
+        return clamp01((Math.PI - ang - lo) / (hi - lo));
+      };
+      const ub = wind.uBend.value;
+      ub[0] = bendAt(J.shL, J.elL, J.haL, 0.25, 1.9);
+      ub[1] = bendAt(J.shR, J.elR, J.haR, 0.25, 1.9);
+      ub[2] = bendAt(J.hipL, J.knL, J.ftL, 0.2, 1.9);
+      ub[3] = bendAt(J.hipR, J.knR, J.ftR, 0.2, 1.9);
+      ub[4] = bendAt(J.chest, J.hipL, J.knL, 0.25, 1.7);
+      ub[5] = bendAt(J.chest, J.hipR, J.knR, 0.25, 1.7);
       bodyFrame(W, J, ctx);
       for (let i = 0; i < defs.length; i++) {
         boneMatrix(defs[i], W, ctx, bones[i].matrixWorld);
@@ -1314,6 +1404,10 @@ export function createBody(J, look) {
     setWind(v, time) {
       wind.uWind.value.copy(v);
       wind.uTime.value = time;
+    },
+    // the swing of the loose cloth, metres, in world space
+    setSway(v) {
+      wind.uSway.value.copy(v);
     },
     dispose() {
       for (const m of meshes) m.geometry.dispose();

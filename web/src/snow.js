@@ -107,16 +107,49 @@ export function fabricNormal(kind) {
         // four baffles per tile, stitched lines between them
         const b = Math.abs(Math.sin(v * Math.PI * 4));
         val = Math.pow(b, 0.6) * 0.8;
+      } else if (kind === 'ripstop') {
+        // nylon ripstop: a fine plain weave with a heavier thread grid
+        const gx = Math.exp(-Math.pow(((u * 12) % 1) - 0.5, 2) * 260);
+        const gy = Math.exp(-Math.pow(((v * 12) % 1) - 0.5, 2) * 260);
+        val = Math.max(gx, gy) * 0.38 + Math.sin(u * Math.PI * 2 * 128) * Math.sin(v * Math.PI * 2 * 128) * 0.05;
+      } else if (kind === 'fleece') {
+        // brushed cotton fleece: knit loops under a soft, fuzzy nap
+        const lx = u * 96;
+        const ly = v * 128;
+        const loop = Math.abs(Math.sin(lx * Math.PI + Math.abs(Math.sin(ly * Math.PI)) * 0.9));
+        val = loop * 0.14 + grain[y * size + x] * 0.55;
+      } else if (kind === 'leather') {
+        // pebbled grain: rounded cells with creased edges between them
+        const cx = u * 22;
+        const cy = v * 22;
+        let best = 9;
+        let second = 9;
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const ix = Math.floor(cx) + ox;
+            const iy = Math.floor(cy) + oy;
+            const hsh = Math.sin(((ix + 22) % 22) * 127.1 + ((iy + 22) % 22) * 311.7) * 43758.5453;
+            const jx = hsh - Math.floor(hsh);
+            const h2 = Math.sin(((ix + 22) % 22) * 269.5 + ((iy + 22) % 22) * 183.3) * 43758.5453;
+            const jy = h2 - Math.floor(h2);
+            const d = Math.hypot(ix + jx - cx, iy + jy - cy);
+            if (d < best) {
+              second = best;
+              best = d;
+            } else if (d < second) second = d;
+          }
+        }
+        val = Math.min(1, (second - best) * 3) * 0.6 + grain[y * size + x] * 0.2;
       } else {
         // twill: fine diagonal ribs and a seam down the middle of the tile
         val = Math.sin((u + v) * Math.PI * 2 * 48) * 0.12 + Math.exp(-Math.pow((u - 0.5) * 60, 2)) * -0.4;
       }
       // the weave itself
-      val += Math.sin(u * Math.PI * 2 * 96) * Math.sin(v * Math.PI * 2 * 96) * 0.04 + grain[y * size + x] * 0.25;
+      if (kind === 'quilt' || kind === 'twill') val += Math.sin(u * Math.PI * 2 * 96) * Math.sin(v * Math.PI * 2 * 96) * 0.04 + grain[y * size + x] * 0.25;
       h[y * size + x] = val;
     }
   }
-  fabricTex[kind] = heightToNormalTexture(h, size, kind === 'quilt' ? 9 : 14);
+  fabricTex[kind] = heightToNormalTexture(h, size, { quilt: 9, ripstop: 10, fleece: 7, leather: 12 }[kind] || 14);
   return fabricTex[kind];
 }
 

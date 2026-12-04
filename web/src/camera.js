@@ -21,6 +21,10 @@ export class ChaseCam {
     this.lookIn = { x: 0, y: 0 };
     this.lookYaw = 0;
     this.lookPitch = 0;
+    // speed feel: high-frequency chatter through the skis, and a roll that
+    // leans the horizon into the turn
+    this.vib = 0;
+    this.roll = 0;
   }
 
   snap(target, dir) {
@@ -42,15 +46,19 @@ export class ChaseCam {
       this.dir.lerp(v, k(sk.mode === 'air' ? 1.4 : 3.2)).normalize();
     }
     const speed = sk.speed;
-    let dist = (3.9 + clamp(speed, 0, 25) * 0.06) * this.distance;
-    let height = 1.45 + clamp(speed, 0, 25) * 0.02;
+    // fast: the camera tucks in low and close behind the rider while the
+    // lens widens, so the snow rushes past at the edges of the frame
+    const fast = clamp((speed - 8) / 22, 0, 1);
+    let dist = (3.9 - fast * 0.55) * this.distance;
+    let height = 1.45 - fast * 0.3;
     if (sk.mode === 'air') {
       dist += 0.9;
       height += 0.45;
     }
     if (crashed) {
-      dist = 5.2;
-      height = 2.1;
+      // close in on the wipeout, framed low so the banner never covers it
+      dist = 3.4 * this.distance;
+      height = 1.7;
     }
     // right-stick look swings the camera around the rider and springs back
     this.lookYaw = lerp(this.lookYaw, -this.lookIn.x * 2.2, k(6));
@@ -62,7 +70,9 @@ export class ChaseCam {
     const want = target.clone().addScaledVector(back, dist);
     want.y += height + this.lookPitch * dist * 0.6;
     // vertical lag makes jumps feel big; tighter horizontally
-    const hk = k(crashed ? 2.5 : 7 + Math.abs(this.lookIn.x) * 4);
+    // a looser follow at speed lets the rider pull away a little when they
+    // accelerate and the camera catch up when they slow
+    const hk = k(crashed ? 6 : 7 - fast * 2.2 + Math.abs(this.lookIn.x) * 4);
     const vk = k(sk.mode === 'air' ? 2.2 : 6);
     this.pos.x = lerp(this.pos.x, want.x, hk);
     this.pos.z = lerp(this.pos.z, want.z, hk);
@@ -71,10 +81,14 @@ export class ChaseCam {
     if (this.pos.y < gh) this.pos.y = lerp(this.pos.y, gh, k(20));
     // look slightly ahead of the rider
     const lookT = target.clone().addScaledVector(this.dir, crashed ? 0 : 3.5);
-    lookT.y += crashed ? 0 : -0.2;
+    lookT.y += crashed ? 0.75 : -0.2;
     this.look.lerp(lookT, k(crashed ? 4 : 10));
-    this.fov = lerp(this.fov, 56 + clamp(speed - 8, 0, 20) * 0.55, k(2));
+    this.fov = lerp(this.fov, 56 + Math.pow(fast, 1.15) * 22 + (sk.mode === 'air' ? fast * 3 : 0), k(2.6));
     this.shake = Math.max(0, this.shake - dt * 2.4);
+    const ground = sk.mode === 'ground' && !crashed;
+    const chatter = ground ? Math.pow(clamp((speed - 10) / 18, 0, 1), 1.6) * (0.5 + 0.5 * Math.min(1, sk.skid || 0) + Math.abs(sk.edge || 0) * 0.4) : sk.mode === 'rail' ? 0.45 : 0;
+    this.vib = lerp(this.vib, chatter, k(6));
+    this.roll = lerp(this.roll, crashed ? 0 : sk.mode === 'ground' ? clamp(sk.lean || 0, -1, 1) * 0.07 * (0.4 + fast) : 0, k(3));
     this.apply(time);
   }
 
@@ -83,6 +97,8 @@ export class ChaseCam {
   // rider, framed to the right of the panel
   updateOrbit(dt, center, time, close = 0) {
     this.orbit += dt;
+    this.roll = 0;
+    this.vib = 0;
     this.showT = (this.showT || 0) + dt * close;
     // a slow drift across the front of the rider, low and a little below,
     // framing them against the start arch and the sky
@@ -110,7 +126,14 @@ export class ChaseCam {
       c.position.y += Math.sin(time * 53 + 1.3) * s;
       c.position.z += Math.sin(time * 47 + 2.1) * s;
     }
+    if (this.vib > 0.001) {
+      // layered noise, not a sine: snow chatter has no single frequency
+      const v = this.vib * 0.012;
+      c.position.x += (Math.sin(time * 71.3) * 0.5 + Math.sin(time * 133.7 + 1.1) * 0.3 + Math.sin(time * 37.9 + 2.3) * 0.2) * v;
+      c.position.y += (Math.sin(time * 83.1 + 0.4) * 0.5 + Math.sin(time * 151.3 + 2.9) * 0.3 + Math.sin(time * 29.3) * 0.2) * v * 1.4;
+    }
     c.lookAt(this.look);
+    if (this.roll) c.rotateZ(this.roll);
     if (Math.abs(c.fov - this.fov) > 0.05) {
       c.fov = this.fov;
       c.updateProjectionMatrix();
