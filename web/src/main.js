@@ -18,7 +18,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI, pb, medalFor } from './ui.js';
 import { clamp, lerp } from './util.js';
-import { DEFAULT_LOOK, lookFromOutfit, normalizeLook } from './gear.js';
+import { DEFAULT_LOOK, normalizeLook } from './gear.js';
 import { ATMO, patchScene, FarShadow } from './world.js';
 import { resolveEnv } from './env.js';
 import { buildFloodlights } from './floodlights.js';
@@ -43,7 +43,9 @@ function loadSave() {
   }
   const settings = { ...defaults, ...(s.settings || {}) };
   // older saves picked one of four outfits; carry that over as a look
-  if (!settings.look) settings.look = typeof settings.outfit === 'number' ? lookFromOutfit(settings.outfit) : { ...DEFAULT_LOOK };
+  // the kit was restyled in look version 2: older saves start from the new default
+  if (!settings.look || (settings.lookV || 1) < 2) settings.look = { ...DEFAULT_LOOK };
+  settings.lookV = 2;
   settings.look = normalizeLook(settings.look);
   delete settings.outfit;
   return { settings, best: s.best || {} };

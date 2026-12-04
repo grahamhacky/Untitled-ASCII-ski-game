@@ -75,6 +75,8 @@ function skiGeometry() {
     idx.push(a, a + 2, b, a + 2, b + 2, b);
     idx.push(a + 1, b + 1, a + 3, a + 3, b + 1, b + 3);
   }
+  // the strips above are wound inward; flip every triangle so the faces point out
+  for (let k = 0; k < idx.length; k += 3) [idx[k + 1], idx[k + 2]] = [idx[k + 2], idx[k + 1]];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -83,11 +85,134 @@ function skiGeometry() {
   return g;
 }
 
-function skiTexture(accent) {
+// Ink topsheet: cream base with hand-drawn line work in one ink colour, a
+// school of fish swimming up the ski, halftone moons, a crab and a row of
+// small fish near the tail, and the mark at the tip. Original artwork,
+// drawn at load time. Covers x 0..w of the canvas, nose at the top.
+function drawInk(g, w, h, ink, seed = 1) {
+  g.fillStyle = '#efebe1';
+  g.fillRect(0, 0, w, h);
+  let r = seed * 7919 + 17;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  // paper grain
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(90,80,60,${rnd() * 0.06})`;
+    g.fillRect(rnd() * w, rnd() * h, 1, 1);
+  }
+  g.strokeStyle = ink;
+  g.fillStyle = ink;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const fish = (x, y, s, a) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    g.scale(s, s);
+    g.lineWidth = 1.4 / s;
+    g.beginPath();
+    g.moveTo(-14, 0);
+    g.quadraticCurveTo(-2, -7, 12, 0);
+    g.quadraticCurveTo(-2, 7, -14, 0);
+    g.moveTo(-14, 0);
+    g.lineTo(-21, -6);
+    g.lineTo(-19, 0);
+    g.lineTo(-21, 6);
+    g.closePath();
+    g.stroke();
+    for (let k = -8; k < 8; k += 3) {
+      g.beginPath();
+      g.moveTo(k, -4);
+      g.lineTo(k + 2, 4);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(7, -1, 1.2, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  };
+  // halftone moons
+  const halftone = (cx, cy, rad) => {
+    for (let y = -rad; y <= rad; y += 5) {
+      for (let x = -rad; x <= rad; x += 5) {
+        const d = Math.hypot(x, y) / rad;
+        if (d > 1) continue;
+        g.beginPath();
+        g.arc(cx + x, cy + y, 1.6 * (1 - d * 0.7), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  };
+  // the mark at the nose, reading along the ski
+  g.save();
+  g.translate(w * 0.5, h * 0.11);
+  g.rotate(Math.PI / 2);
+  g.font = `italic 800 ${Math.round(w * 0.5)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('SENJE', 0, 0);
+  g.restore();
+  halftone(w * 0.35, h * 0.27, w * 0.32);
+  // a school of fish spiralling up the forebody
+  for (let i = 0; i < 26; i++) {
+    const t = i / 26;
+    const y = h * (0.2 + t * 0.22);
+    const x = w * (0.5 + Math.sin(t * 9 + seed) * 0.28);
+    fish(x, y, 0.55 + rnd() * 0.35, -Math.PI / 2 + Math.cos(t * 9 + seed) * 0.6);
+  }
+  // waist: two small stamp boxes and a dot
+  g.lineWidth = 1.5;
+  g.strokeRect(w * 0.36, h * 0.48, w * 0.28, w * 0.28);
+  g.strokeRect(w * 0.42, h * 0.48 + w * 0.06, w * 0.16, w * 0.16);
+  g.beginPath();
+  g.arc(w * 0.5, h * 0.53, w * 0.06, 0, Math.PI * 2);
+  g.fill();
+  // a crab drawn in line
+  g.save();
+  g.translate(w * 0.5, h * 0.61);
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.ellipse(0, 0, w * 0.16, w * 0.11, 0, 0, Math.PI * 2);
+  g.stroke();
+  for (const sx of [1, -1]) {
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      g.moveTo(sx * w * 0.14, (k - 1) * 6);
+      g.lineTo(sx * w * 0.3, (k - 1) * 9 + 10);
+      g.stroke();
+    }
+    g.beginPath();
+    g.moveTo(sx * w * 0.08, -w * 0.1);
+    g.quadraticCurveTo(sx * w * 0.2, -w * 0.3, sx * w * 0.12, -w * 0.38);
+    g.stroke();
+    g.beginPath();
+    g.arc(sx * w * 0.13, -w * 0.42, w * 0.06, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.restore();
+  // tail: a row of fish hung nose-down and a second moon
+  for (let i = 0; i < 4; i++) fish(w * (0.2 + i * 0.2), h * 0.76, 0.85, Math.PI / 2);
+  halftone(w * 0.6, h * 0.87, w * 0.22);
+  g.font = `600 ${Math.round(w * 0.16)}px Inter, Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.fillText('164', w * 0.3, h * 0.965);
+}
+
+function skiTexture(accent, art = 'stripe') {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 1024;
   const g = c.getContext('2d');
+  if (art === 'ink') {
+    drawInk(g, 104, 1024, accent, 3);
+    g.fillStyle = '#c9ccd1';
+    g.fillRect(104, 0, 12, 1024);
+    g.fillStyle = '#0c0c0d';
+    g.fillRect(116, 0, 12, 1024);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }
   // top sheet: dark base, accent band and a fine graphic
   const grd = g.createLinearGradient(0, 0, 0, 1024);
   grd.addColorStop(0, '#16181c');
@@ -153,6 +278,8 @@ function boardGeometry() {
     idx.push(a, a + 2, b, a + 2, b + 2, b);
     idx.push(a + 1, b + 1, a + 3, a + 3, b + 1, b + 3);
   }
+  // the strips above are wound inward; flip every triangle so the faces point out
+  for (let k = 0; k < idx.length; k += 3) [idx[k + 1], idx[k + 2]] = [idx[k + 2], idx[k + 1]];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -161,11 +288,22 @@ function boardGeometry() {
   return g;
 }
 
-function boardTexture(accent, base) {
+function boardTexture(accent, base, art = 'stripe') {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 1024;
   const g = c.getContext('2d');
+  if (art === 'ink') {
+    drawInk(g, 215, 1024, accent, 5);
+    g.fillStyle = '#c9ccd1';
+    g.fillRect(215, 0, 28, 1024);
+    g.fillStyle = '#0c0c0d';
+    g.fillRect(243, 0, 13, 1024);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }
   // top sheet: a base colour with a bold diagonal graphic and the mark
   g.fillStyle = base;
   g.fillRect(0, 0, 215, 1024);
@@ -482,7 +620,7 @@ export class Rider {
       gaiter: fabric(0x2c2f35, 0.9, 'twill', [3, 1], 0.4),
       boot: new THREE.MeshPhysicalMaterial({ color: 0x2a2d32, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
       buckle: new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1, roughness: 0.3 }),
-      ski: new THREE.MeshStandardMaterial({ map: skiTexture(o.accent), roughness: 0.38, metalness: 0.1 }),
+      ski: new THREE.MeshStandardMaterial({ map: skiTexture(o.accent, look.art), roughness: 0.38, metalness: 0.1 }),
       binding: new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.4, metalness: 0.4 }),
     };
     this.M = M;
@@ -563,7 +701,7 @@ export class Rider {
   buildBoard(M, look) {
     const toe = this.cfg.goofy ? 1 : -1; // which side of the board (+X) the toes point to
     const g = new THREE.Group();
-    const deck = new THREE.Mesh(boardGeometry(), new THREE.MeshStandardMaterial({ map: boardTexture(css(look.gearColor), '#17181c'), roughness: 0.32, metalness: 0.08 }));
+    const deck = new THREE.Mesh(boardGeometry(), new THREE.MeshStandardMaterial({ map: boardTexture(css(look.gearColor), '#17181c', look.art), roughness: 0.32, metalness: 0.08 }));
     deck.castShadow = deck.receiveShadow = true;
     g.add(deck);
     const plateM = new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.45, metalness: 0.2 });

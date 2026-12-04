@@ -81,12 +81,15 @@ nose and tail presses that pivot the skis on their tips or tails.
   are crisp with a slight bevel, and the physics height field uses the same
   square profile. Backcountry pillows and cliffs stay natural and rounded.
 - **Rider.** A skinned figure with 13 bones driven by the IK skeleton, built
-  from whatever you pick in the Locker: a shell, a pullover anorak (half zip,
-  kangaroo pocket) or a quilted puffer, all cut oversized and long; pants in
+  from whatever you pick in the Locker. The default kit is a navy oversized
+  hoodie (ribbed hem, kangaroo pocket, drawcord hood and an embroidered flame
+  tag), black balloon pants that gather into ribbed ankle cuffs with piping, a
+  matte skate lid, chrome-mirror goggles, yellow leather work mitts with knit
+  cuffs and cream skis drawn with navy ink line art. Other cuts: a shell, a
+  pullover anorak (half zip, kangaroo pocket) or a quilted puffer; pants in
   regular, baggy or super-baggy fits that break over the boots in deep
-  stacks; hood up or down; a helmet with vents, brim and ear pads, or a ribbed
-  beanie with a folded cuff and pom; toric goggles, gaiter, gloves and an
-  optional park pack. Cloth folds at the elbows, knees and hem.
+  stacks; hood up or down; a vented helmet or a ribbed beanie; gloves instead
+  of mitts; an optional park pack. Cloth folds at the elbows, knees and hem.
 - **Wind.** The pants and jacket react to the airflow from the rider's
   speed: the leeward side billows and the fabric ripples faster as you go
   quicker, in the air and on the snow.
@@ -102,10 +105,14 @@ Melon, Method, Stalefish, Crail and more). Ski poles can be turned off.
 ## Locker
 
 Press E on the course select (Y on a controller) to open the Locker: gear,
-stance and poles; six preset looks; jacket cut, main and trim colours and
-hood; pants fit and colour; helmet or beanie, colour and goggle lens; glove
-colour and backpack; and the ski or board graphic colour. The rider rebuilds
-live while the camera circles them, and Shuffle look rolls a random kit.
+stance and poles; seven preset looks (Ink, the default, plus Ember, Glacier,
+Woods, Mono, Grape Soda and Hi-Vis); jacket cut (shell, anorak, puffer or
+hoodie), main and trim colours and hood; pants fit (regular, baggy, super
+baggy or balloon) and colour; skate lid, helmet or beanie, colour and goggle
+lens (chrome included); leather mitts or gloves and their colour; backpack;
+and the ski or board graphic (ink line art or stripe) and its colour. The
+rider rebuilds live while the camera circles them, and Shuffle look rolls a
+random kit. Saves from earlier versions start on the new Ink look once.
 
 ## Tricks
 

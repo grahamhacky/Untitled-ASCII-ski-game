@@ -40,12 +40,14 @@ export const PALETTE = [
   { name: 'Ember', hex: 0xc2401c },
   { name: 'Safety Orange', hex: 0xf06a1e },
   { name: 'Mustard', hex: 0xd6a02a },
+  { name: 'Work Leather', hex: 0xc99a2e },
   { name: 'Sage', hex: 0x7f9472 },
   { name: 'Forest', hex: 0x34503a },
   { name: 'Teal', hex: 0x1f6f72 },
   { name: 'Glacier', hex: 0x6f9fc8 },
   { name: 'Cobalt', hex: 0x2447a8 },
   { name: 'Navy', hex: 0x1b2438 },
+  { name: 'Midnight', hex: 0x1e2330 },
   { name: 'Grape', hex: 0x5a3a7a },
   { name: 'Bubblegum', hex: 0xe58ab4 },
   { name: 'Maroon', hex: 0x6e2026 },
@@ -60,6 +62,7 @@ export const PALETTE = [
 ];
 
 export const LENSES = [
+  { name: 'Chrome', hex: 0xdfe4ec },
   { name: 'Fire', hex: 0xff8a33 },
   { name: 'Ice', hex: 0x6fb7ff },
   { name: 'Gold', hex: 0xffc04d },
@@ -74,44 +77,62 @@ export const JACKET_STYLES = [
   ['shell', 'Shell'],
   ['anorak', 'Anorak'],
   ['puffer', 'Puffer'],
+  ['hoodie', 'Hoodie'],
 ];
 export const PANTS_FITS = [
   ['regular', 'Regular'],
   ['baggy', 'Baggy'],
   ['huge', 'Super baggy'],
+  ['balloon', 'Balloon'],
 ];
 export const HEADWEAR = [
+  ['skate', 'Skate lid'],
   ['helmet', 'Helmet'],
   ['beanie', 'Beanie'],
 ];
+export const HANDS = [
+  ['mitts', 'Leather mitts'],
+  ['gloves', 'Gloves'],
+];
+export const GRAPHICS = [
+  ['ink', 'Ink'],
+  ['stripe', 'Stripe'],
+];
 
+// the default kit: a navy hoodie over black balloon pants, a matte black
+// skate lid with chrome goggles, leather work mitts and ink-drawn skis
 export const DEFAULT_LOOK = {
-  jacketStyle: 'anorak',
-  jacket: 0xc2401c,
-  jacket2: 0x15161a,
-  pants: 0x34373d,
-  fit: 'huge',
-  head: 'helmet',
+  jacketStyle: 'hoodie',
+  jacket: 0x1e2330,
+  jacket2: 0x1e2330,
+  pants: 0x15161a,
+  fit: 'balloon',
+  head: 'skate',
   hood: false,
-  headColor: 0xe8e4da,
-  lens: 0xff8a33,
-  gloves: 0x15161a,
+  headColor: 0x15161a,
+  lens: 0xdfe4ec,
+  gloves: 0xc99a2e,
+  hands: 'mitts',
   pack: false,
-  gearColor: 0xf06a1e,
+  gearColor: 0x1b2438,
+  art: 'ink',
 };
 
+const OLD = { hands: 'gloves', art: 'stripe' };
+
 export const PRESETS = [
-  { name: 'Ember', look: { ...DEFAULT_LOOK } },
-  { name: 'Glacier', look: { jacketStyle: 'shell', jacket: 0x6f9fc8, jacket2: 0xe8e4da, pants: 0xe8e4da, fit: 'baggy', head: 'helmet', hood: false, headColor: 0x15161a, lens: 0x6fb7ff, gloves: 0xe8e4da, pack: false, gearColor: 0x2447a8 } },
-  { name: 'Woods', look: { jacketStyle: 'anorak', jacket: 0x34503a, jacket2: 0xcdbb98, pants: 0x5e6044, fit: 'huge', head: 'beanie', hood: true, headColor: 0xd6a02a, lens: 0xffc04d, gloves: 0x4a3326, pack: true, gearColor: 0xd6a02a } },
-  { name: 'Mono', look: { jacketStyle: 'shell', jacket: 0xe8e4da, jacket2: 0x15161a, pants: 0x15161a, fit: 'baggy', head: 'helmet', hood: false, headColor: 0x15161a, lens: 0xc8d2e0, gloves: 0x15161a, pack: false, gearColor: 0xe8e4da } },
-  { name: 'Grape Soda', look: { jacketStyle: 'puffer', jacket: 0x5a3a7a, jacket2: 0xe58ab4, pants: 0x1b2438, fit: 'huge', head: 'beanie', hood: false, headColor: 0xe58ab4, lens: 0x9a7cff, gloves: 0x15161a, pack: false, gearColor: 0xe58ab4 } },
-  { name: 'Hi-Vis', look: { jacketStyle: 'anorak', jacket: 0xf06a1e, jacket2: 0x1b2438, pants: 0xcdbb98, fit: 'huge', head: 'helmet', hood: true, headColor: 0xf06a1e, lens: 0x3fd08a, gloves: 0x1b2438, pack: true, gearColor: 0x1f6f72 } },
+  { name: 'Ink', look: { ...DEFAULT_LOOK } },
+  { name: 'Ember', look: { ...OLD, jacketStyle: 'anorak', jacket: 0xc2401c, jacket2: 0x15161a, pants: 0x34373d, fit: 'huge', head: 'helmet', hood: false, headColor: 0xe8e4da, lens: 0xff8a33, gloves: 0x15161a, pack: false, gearColor: 0xf06a1e } },
+  { name: 'Glacier', look: { ...OLD, jacketStyle: 'shell', jacket: 0x6f9fc8, jacket2: 0xe8e4da, pants: 0xe8e4da, fit: 'baggy', head: 'helmet', hood: false, headColor: 0x15161a, lens: 0x6fb7ff, gloves: 0xe8e4da, pack: false, gearColor: 0x2447a8 } },
+  { name: 'Woods', look: { ...OLD, jacketStyle: 'anorak', jacket: 0x34503a, jacket2: 0xcdbb98, pants: 0x5e6044, fit: 'huge', head: 'beanie', hood: true, headColor: 0xd6a02a, lens: 0xffc04d, gloves: 0x4a3326, pack: true, gearColor: 0xd6a02a } },
+  { name: 'Mono', look: { ...OLD, jacketStyle: 'shell', jacket: 0xe8e4da, jacket2: 0x15161a, pants: 0x15161a, fit: 'baggy', head: 'helmet', hood: false, headColor: 0x15161a, lens: 0xc8d2e0, gloves: 0x15161a, pack: false, gearColor: 0xe8e4da } },
+  { name: 'Grape Soda', look: { ...OLD, jacketStyle: 'puffer', jacket: 0x5a3a7a, jacket2: 0xe58ab4, pants: 0x1b2438, fit: 'huge', head: 'beanie', hood: false, headColor: 0xe58ab4, lens: 0x9a7cff, gloves: 0x15161a, pack: false, gearColor: 0xe58ab4 } },
+  { name: 'Hi-Vis', look: { ...OLD, jacketStyle: 'anorak', jacket: 0xf06a1e, jacket2: 0x1b2438, pants: 0xcdbb98, fit: 'huge', head: 'helmet', hood: true, headColor: 0xf06a1e, lens: 0x3fd08a, gloves: 0x1b2438, pack: true, gearColor: 0x1f6f72 } },
 ];
 
 // the old outfit index from earlier saves, as a look
 export function lookFromOutfit(i) {
-  const old = [PRESETS[0], PRESETS[1], PRESETS[2], PRESETS[3]];
+  const old = [PRESETS[1], PRESETS[2], PRESETS[3], PRESETS[4]];
   return { ...(old[i % old.length] || PRESETS[0]).look };
 }
 

@@ -328,7 +328,33 @@ function jacketMap(o) {
     // hem band
     g.fillStyle = shadeCss(o.jacket, 0.72);
     g.fillRect(0, h - 34, w, 34);
-    if (o.style === 'anorak') {
+    if (o.style === 'hoodie') {
+      // fleece hoodie: kangaroo pocket, a ribbed hem band and an embroidered
+      // chest graphic; no zip at all
+      g.fillStyle = shadeCss(o.jacket, 0.82);
+      g.fillRect(0, h - 70, w, 70);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let x = 0; x < w; x += 7) g.fillRect(x, h - 70, 2, 70);
+      g.strokeStyle = 'rgba(0,0,0,0.4)';
+      g.lineWidth = 4;
+      for (const sx of [1, -1]) {
+        const x0 = sx > 0 ? 0 : w;
+        g.beginPath();
+        g.moveTo(x0, h * 0.62);
+        g.lineTo(x0 + sx * w * 0.07, h * 0.62);
+        g.quadraticCurveTo(x0 + sx * w * 0.1, h * 0.7, x0 + sx * w * 0.11, h * 0.82);
+        g.lineTo(x0 + sx * w * 0.11, h * 0.86);
+        g.stroke();
+      }
+      g.beginPath();
+      g.moveTo(0, h * 0.86);
+      g.lineTo(w * 0.11, h * 0.86);
+      g.moveTo(w, h * 0.86);
+      g.lineTo(w * 0.89, h * 0.86);
+      g.stroke();
+      // chest graphic, centred on the seam at u = 0 so it is drawn twice
+      for (const x0 of [0, w]) chestGraphic(g, x0, h * 0.34);
+    } else if (o.style === 'anorak') {
       // pullover: a short half zip at the collar and a big kangaroo pocket
       g.fillStyle = 'rgba(0,0,0,0.6)';
       g.fillRect(0, 0, 5, h * 0.3);
@@ -390,8 +416,8 @@ function jacketMap(o) {
         g.stroke();
       }
     }
-    // small logo on the right chest
-    g.fillStyle = 'rgba(255,255,255,0.85)';
+    // small logo on the right chest (the hoodie has its patch instead)
+    g.fillStyle = o.style === 'hoodie' ? 'rgba(0,0,0,0)' : 'rgba(255,255,255,0.85)';
     g.font = 'italic 800 34px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
     g.textAlign = 'center';
     g.fillText('SENJE', w * 0.9, h * 0.36);
@@ -405,6 +431,107 @@ function jacketMap(o) {
     grd.addColorStop(0.82, 'rgba(0,0,0,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, w, h);
+  });
+}
+
+// an original embroidered patch: a red flame tag outlined in black with the
+// mark in a hand-cut script on top
+function chestGraphic(g, cx, cy) {
+  g.save();
+  g.translate(cx, cy);
+  // the jacket wraps a wide canvas round the body; stretch back to true shape
+  g.scale(0.62, 1);
+  const flame = (k) => {
+    g.beginPath();
+    g.moveTo(-120 * k, 0);
+    for (let i = 0; i <= 12; i++) {
+      const x = -120 * k + (i / 12) * 240 * k;
+      const up = (i % 2 ? 34 : 14) * k * (1 - Math.abs(i / 12 - 0.5) * 0.9);
+      g.lineTo(x + 6 * k, -up);
+    }
+    for (let i = 12; i >= 0; i--) {
+      const x = -120 * k + (i / 12) * 240 * k;
+      const dn = (i % 2 ? 30 : 12) * k * (1 - Math.abs(i / 12 - 0.5) * 0.9);
+      g.lineTo(x - 6 * k, dn);
+    }
+    g.closePath();
+  };
+  g.fillStyle = '#0c0c10';
+  flame(1.12);
+  g.fill();
+  g.fillStyle = '#b3201c';
+  flame(1);
+  g.fill();
+  g.strokeStyle = 'rgba(255,170,150,0.5)';
+  g.lineWidth = 2;
+  for (let i = -3; i <= 3; i++) {
+    g.beginPath();
+    g.moveTo(i * 30 - 10, -10);
+    g.quadraticCurveTo(i * 30, 0, i * 30 + 12, 12);
+    g.stroke();
+  }
+  g.font = 'italic 800 54px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 9;
+  g.strokeStyle = '#0c0c10';
+  g.strokeText('SENJE', 0, 2);
+  g.fillStyle = '#efece4';
+  g.fillText('SENJE', 0, 2);
+  g.restore();
+}
+
+// goggle strap: black webbing with a white ring mark repeated round it
+function strapMap() {
+  const t = canvasTex(1024, 64, (g, w, h) => {
+    g.fillStyle = '#121316';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#eceae4';
+    g.fillStyle = '#eceae4';
+    g.lineWidth = 7;
+    for (let i = 0; i < 4; i++) {
+      const x = (i + 0.5) * (w / 4);
+      g.beginPath();
+      g.ellipse(x - 70, h / 2, 13, 20, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.font = '700 26px Inter, Arial, sans-serif';
+      g.textBaseline = 'middle';
+      g.fillText('SENJE', x - 44, h / 2 + 1);
+    }
+  });
+  return t;
+}
+
+// leather work mitts: worn creases and a line-drawn chairlift print
+function mittMap(hex) {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = css(hex);
+    g.fillRect(0, 0, w, h);
+    let r = 7;
+    const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+    for (let i = 0; i < 90; i++) {
+      g.strokeStyle = `rgba(80,45,10,${0.08 + rnd() * 0.14})`;
+      g.lineWidth = 1 + rnd() * 2;
+      g.beginPath();
+      const x = rnd() * w;
+      const y = rnd() * h;
+      g.moveTo(x, y);
+      g.quadraticCurveTo(x + rnd() * 30 - 15, y + rnd() * 10 - 5, x + rnd() * 40 - 20, y + rnd() * 8 - 4);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(25,20,15,0.85)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, h * 0.72);
+    for (let x = 0; x <= w; x += 16) g.lineTo(x, h * (0.72 - 0.12 * Math.abs(Math.sin(x * 0.03 + 1)) - 0.06 * Math.sin(x * 0.11)));
+    g.stroke();
+    g.beginPath();
+    g.moveTo(0, h * 0.3);
+    g.lineTo(w, h * 0.22);
+    g.stroke();
+    g.fillStyle = 'rgba(25,20,15,0.85)';
+    g.fillRect(w * 0.42, h * 0.27, 2, 26);
+    g.fillRect(w * 0.36, h * 0.37, 30, 4);
   });
 }
 
@@ -422,8 +549,15 @@ function sleeveMap(o) {
     // an accent stripe on the upper arm
     g.fillStyle = o.accent;
     g.globalAlpha = 0.9;
-    g.fillRect(w * 0.18, h * 0.56, w * 0.06, h * 0.22);
+    if (o.style !== 'hoodie') g.fillRect(w * 0.18, h * 0.56, w * 0.06, h * 0.22);
     g.globalAlpha = 1;
+    if (o.style === 'hoodie') {
+      // ribbed cuffs in the body colour
+      g.fillStyle = css(o.jacket);
+      g.fillRect(0, h * 0.84, w, h * 0.16);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let x = 0; x < w; x += 6) g.fillRect(x, h * 0.84, 2, h * 0.16);
+    }
     if (o.style === 'puffer') {
       g.strokeStyle = 'rgba(0,0,0,0.3)';
       g.lineWidth = 3;
@@ -440,6 +574,28 @@ function sleeveMap(o) {
 function pantsMap(o) {
   return canvasTex(512, 1024, (g, w, h) => {
     fillBase(g, w, h, o.pants, 7);
+    if (o.cuff) {
+      // balloon pants: a reflective piping line down the outer seam, a small
+      // printed mark at the hip and the ribbed elastic cuff
+      const Y = (v) => h * (1 - v);
+      g.fillStyle = 'rgba(200,205,212,0.55)';
+      g.fillRect(w * 0.25 - 2, 0, 4, h);
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      for (let x = 0; x < w; x += 6) g.fillRect(x, Y(0.07), 2, h * 0.07);
+      g.fillStyle = 'rgba(210,214,220,0.6)';
+      g.save();
+      g.translate(w * 0.36, Y(0.86));
+      for (const [dx, dy] of [[0, 0], [-9, 15], [9, 15], [-18, 30], [0, 30], [18, 30]]) {
+        g.beginPath();
+        g.moveTo(dx, dy);
+        g.lineTo(dx - 8, dy + 13);
+        g.lineTo(dx + 8, dy + 13);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+      return;
+    }
     // v = 0 at the hem (bottom of the canvas is v = 0 after the flip)
     const Y = (v) => h * (1 - v);
     // outer side seam and inner seam
@@ -527,12 +683,16 @@ const FITS = {
   regular: { t: 1.0, k: 1.0, h: 1.0, st: 1.0, lo: 1.0, drop: 0, inner: 0.76, hem: -0.065 },
   baggy: { t: 1.05, k: 1.15, h: 1.42, st: 1.8, lo: 1.5, drop: 0.04, inner: 0.66, hem: -0.07 },
   huge: { t: 1.1, k: 1.26, h: 1.72, st: 2.5, lo: 2.0, drop: 0.08, inner: 0.6, hem: -0.075 },
+  // balloon: full through the thigh and knee, gathered into an elastic cuff
+  // that sits on the boot
+  balloon: { t: 1.14, k: 1.5, h: 1.0, st: 1.6, lo: 1.6, drop: 0.07, inner: 0.6, hem: 0.0, cuff: 1 },
 };
 // jacket cuts: body width, hem height, sleeve width, puffer baffles
 const CUTS = {
   shell: { w: 1.06, hem: 0.8, sl: 1.14, puff: 0 },
   anorak: { w: 1.15, hem: 0.72, sl: 1.26, puff: 0 },
   puffer: { w: 1.2, hem: 0.84, sl: 1.34, puff: 1 },
+  hoodie: { w: 1.17, hem: 0.76, sl: 1.3, puff: 0, fleece: 1 },
 };
 
 export function createBody(J, look) {
@@ -544,11 +704,15 @@ export function createBody(J, look) {
     lens: look.lens,
     accent: css(look.gearColor),
     style: look.jacketStyle,
+    cuff: look.fit === 'balloon',
   };
   const F = FITS[look.fit] || FITS.baggy;
   const C = CUTS[look.jacketStyle] || CUTS.shell;
   // pants scale from the hip down to the hem
-  const legScale = (y) => (y > 0.5 ? F.k + (F.t - F.k) * sstep(0.5, 1.0, y) : F.h + (F.k - F.h) * sstep(-0.07, 0.5, y));
+  const legScale = F.cuff
+    ? // balloon: swells to the knee and calf, then pulls in hard to the cuff
+      (y) => (y > 0.5 ? F.k + (F.t - F.k) * sstep(0.5, 1.0, y) : y > 0.2 ? F.k : 0.88 + (F.k - 0.88) * sstep(0.03, 0.2, y))
+    : (y) => (y > 0.5 ? F.k + (F.t - F.k) * sstep(0.5, 1.0, y) : F.h + (F.k - F.h) * sstep(-0.07, 0.5, y));
   const rest = restJoints(J);
   const defs = boneDefs(J);
   const B = {};
@@ -591,20 +755,27 @@ export function createBody(J, look) {
       key
     );
   const M = {
-    jacket: shell(jacketMap(o), [10, 10], C.puff ? 0.36 : 0.68, 'jacket'),
-    sleeve: shell(sleeveMap(o), [6, 10], C.puff ? 0.36 : 0.68, 'sleeve'),
+    jacket: shell(jacketMap(o), [10, 10], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'jacket'),
+    sleeve: shell(sleeveMap(o), [6, 10], C.puff ? 0.36 : C.fleece ? 0.97 : 0.68, 'sleeve'),
     pants: shell(pantsMap(o), [6, 14], 0.86, 'pants'),
     gaiter: clothMaterial({ color: 0x2a2d33, roughness: 0.95, ...twill([8, 3], 0.4) }, wind, 'gaiter'),
-    glove: new THREE.MeshPhysicalMaterial({ color: look.gloves, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.6 }),
+    glove:
+      look.hands === 'mitts'
+        ? new THREE.MeshPhysicalMaterial({ map: mittMap(look.gloves), roughness: 0.62, sheen: 0.25, sheenRoughness: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.7 })
+        : new THREE.MeshPhysicalMaterial({ color: look.gloves, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.6 }),
+    knitCuff: new THREE.MeshPhysicalMaterial({ color: 0x15161a, roughness: 1, sheen: 0.4, ...twill([18, 3], 1) }),
     knit: new THREE.MeshPhysicalMaterial({ color: look.headColor, roughness: 1, sheen: 0.6, sheenRoughness: 0.9, sheenColor: new THREE.Color(look.headColor).lerp(new THREE.Color(0xffffff), 0.3), ...twill([24, 8], 0.9) }),
     pack: new THREE.MeshPhysicalMaterial({ color: look.jacket2, roughness: 0.75, sheen: 0.3 }),
     webbing: new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.8 }),
     gloveCuff: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(o.jacket2), roughness: 0.8 }),
-    helmet: new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.6 }),
+    helmet:
+      look.head === 'skate'
+        ? new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.78, sheen: 0.15 })
+        : new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.6 }),
     helmetTrim: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 }),
     lens: new THREE.MeshPhysicalMaterial({ color: o.lens, metalness: 1, roughness: 0.05, envMapIntensity: 1.8, clearcoat: 1 }),
     frame: new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.55 }),
-    strap: new THREE.MeshStandardMaterial({ color: new THREE.Color(o.accent), roughness: 0.75 }),
+    strap: new THREE.MeshStandardMaterial({ map: strapMap(), roughness: 0.75 }),
   };
   const meshes = [];
   const add = (geo, mat) => {
@@ -689,7 +860,9 @@ export function createBody(J, look) {
           const drape = 0.004 * F.st * Math.sin(y * 24 + a * 2 * sgn) * sstep(0.95, 0.6, y);
           // the hem drags at the back over the heel
           const heel = sstep(0.06, -0.07, y) * Math.max(0, -Math.cos(a)) * 0.02 * (F.h - 1);
-          return [r * inner * k, rz * k, 0, dz * k + (k - 1) * 0.012, stack + knee + drape + heel];
+          // elastic cuff: gathered pleats above a smooth band
+          const gather = F.cuff ? bump(y, 0.1, 0.05) * 0.012 * Math.sin(a * 16 + y * 30) + sstep(0.05, 0.01, y) * 0.002 * Math.sin(a * 40) : 0;
+          return [r * inner * k, rz * k, 0, dz * k + (k - 1) * 0.012, (F.cuff ? stack * 0.25 : stack) + knee + drape + heel + gather];
         },
         weights: (d, t, a, p) => {
           const y = p.y;
@@ -784,7 +957,19 @@ export function createBody(J, look) {
     }
     hood.computeVertexNormals();
     hood.translate(0, 0.075, -0.125 - (C.w - 1) * 0.12);
+    if (C.fleece) hood.scale(1.25, 1.35, 1.3);
     if (!look.hood) add(rigid(hood, B.chest, restM), M.jacket);
+    if (C.fleece && !look.hood) {
+      // drawcords hanging from the neck opening
+      for (const sx of [1, -1]) {
+        const cord = new THREE.CylinderGeometry(0.004, 0.004, 0.16, 6);
+        cord.translate(sx * 0.035, 0.04, 0.11);
+        const tip = new THREE.CylinderGeometry(0.006, 0.006, 0.02, 8);
+        tip.translate(sx * 0.035, -0.05, 0.11);
+        add(rigid(cord, B.chest, restM), M.gaiter);
+        add(rigid(tip, B.chest, restM), M.frame);
+      }
+    }
 
     // sleeves from inside the shoulder to over the glove cuff
     for (const sgn of [1, -1]) {
@@ -869,6 +1054,7 @@ export function createBody(J, look) {
     const H0 = 0.125;
     const R = 0.138;
     if (look.head === 'beanie') buildBeanie(H0);
+    else if (look.head === 'skate') buildSkate(H0, R);
     else buildHelmet(H0, R);
     goggles(H0, look.head === 'beanie' ? 0.128 : 0.142);
     if (look.hood) hoodUp(H0, look.head === 'beanie' ? 0.15 : 0.165);
@@ -915,6 +1101,42 @@ export function createBody(J, look) {
       ear.translate(s2 * 0.124, H0 - 0.035, -0.012);
       add(rigid(ear, B.head, restM), M.helmetTrim);
     }
+  }
+
+  // a round, matte skate-style lid: no brim, deep at the back and over the
+  // ears, a row of slot vents and a rubber edge
+  function buildSkate(H0, R) {
+    const shellG = new THREE.SphereGeometry(R * 1.02, 64, 30, 0, Math.PI * 2, 0, Math.PI * 0.66);
+    const sp = shellG.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      let x = sp.getX(i);
+      let y = sp.getY(i);
+      let z = sp.getZ(i);
+      x *= 0.95;
+      z *= z < 0 ? 1.1 : 1.05;
+      // the brow is cut higher at the front than over the ears and back
+      const low = y < 0 ? 1 : 0;
+      if (low && z > 0) y += Math.min(-y, 0.03) * Math.max(0, z / R) * 0.9;
+      sp.setXYZ(i, x, y, z);
+    }
+    shellG.computeVertexNormals();
+    shellG.translate(0, H0 + 0.038, -0.012);
+    add(rigid(shellG, B.head, restM), M.helmet);
+    const edge = new THREE.TorusGeometry(R * 0.98, 0.006, 8, 64);
+    edge.rotateX(Math.PI / 2);
+    edge.scale(0.95, 1, 1.08);
+    edge.translate(0, H0 + 0.038 - R * 0.5, -0.014);
+    add(rigid(edge, B.head, restM), M.helmetTrim);
+    for (const vx of [-0.05, -0.017, 0.017, 0.05]) {
+      const v = new RoundedBoxGeometry(0.012, 0.006, 0.05, 2, 0.003);
+      v.rotateX(-0.5);
+      v.translate(vx, H0 + 0.038 + R * 0.86, 0.05);
+      add(rigid(v, B.head, restM), M.helmetTrim);
+    }
+    // a small embossed side badge
+    const badge = new RoundedBoxGeometry(0.006, 0.014, 0.04, 2, 0.002);
+    badge.translate(R * 0.97, H0 + 0.07, -0.02);
+    add(rigid(badge, B.head, restM), M.frame);
   }
 
   // a ribbed knit beanie with a folded cuff and a pom
@@ -994,7 +1216,7 @@ export function createBody(J, look) {
     frame.scale(k, 1, 1.12 * k);
     frame.translate(0, H0, 0.006);
     add(rigid(frame, B.head, restM), M.frame);
-    const lens = new THREE.SphereGeometry(0.149, 48, 12, Math.PI * 0.5 - 1.14, 2.28, Math.PI * 0.5 - 0.24, 0.48);
+    const lens = new THREE.SphereGeometry(0.15, 48, 12, Math.PI * 0.5 - 1.2, 2.4, Math.PI * 0.5 - 0.29, 0.58);
     lens.scale(k, 1, 1.1 * k);
     lens.translate(0, H0, 0.006);
     add(rigid(lens, B.head, restM), M.lens);
@@ -1047,6 +1269,30 @@ export function createBody(J, look) {
     const thumb = new THREE.CapsuleGeometry(0.014, 0.04, 4, 10);
     thumb.rotateZ(0.5 * sgn);
     thumb.translate(-0.03 * sgn, 0.05, -0.03);
+    if (look.hands === 'mitts') {
+      // one roomy leather mitt with a fat thumb, and a long knit cuff
+      const mitt = new RoundedBoxGeometry(0.068, 0.13, 0.1, 5, 0.032);
+      mitt.translate(0, 0.075, -0.012);
+      const mthumb = new THREE.CapsuleGeometry(0.019, 0.05, 4, 12);
+      mthumb.rotateZ(0.55 * sgn);
+      mthumb.translate(-0.034 * sgn, 0.045, -0.02);
+      const seam = new RoundedBoxGeometry(0.072, 0.008, 0.104, 2, 0.003);
+      seam.translate(0, 0.02, -0.012);
+      add(rigid(mergeGeometries([mitt, mthumb].map((g) => (g.index ? g.toNonIndexed() : g))), bone, restM), M.glove);
+      add(rigid(seam, bone, restM), M.glove);
+      const knit = new THREE.CylinderGeometry(0.05, 0.047, 0.11, 28, 4, true);
+      const kp = knit.attributes.position;
+      for (let i = 0; i < kp.count; i++) {
+        const x = kp.getX(i);
+        const z = kp.getZ(i);
+        const k = 1 + 0.05 * Math.cos(Math.atan2(x, z) * 14);
+        kp.setXYZ(i, x * k, kp.getY(i), z * k);
+      }
+      knit.computeVertexNormals();
+      knit.translate(0, -0.03, -0.004);
+      add(rigid(knit, bone, restM), M.knitCuff);
+      continue;
+    }
     const gauntlet = new THREE.CylinderGeometry(0.054, 0.046, 0.085, 24, 1, true);
     gauntlet.translate(0, -0.005, 0);
     const glove = mergeGeometries([fist, knuckles, thumb].map((g) => (g.index ? g.toNonIndexed() : g)));

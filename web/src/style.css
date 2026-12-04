@@ -442,7 +442,7 @@ html.ui-tiny .pause { justify-content: center; padding-left: 4vw; }
 .lk .row { grid-template-columns: 1fr; gap: 9px; padding: 10px 12px; }
 .lk .row .k { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .lk .row .k small { margin: 0; text-align: right; }
-.chips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.chips { display: grid; grid-template-columns: repeat(11, 1fr); gap: 5px; }
 .chip {
   appearance: none; padding: 0; aspect-ratio: 1; border: 1px solid rgba(255, 255, 255, 0.12); background: var(--c); cursor: pointer; position: relative;
   transition: transform 0.18s var(--ease), box-shadow 0.18s;

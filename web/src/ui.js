@@ -5,7 +5,7 @@
 // in the accent colour and dark glass panels that sit over the 3D scene.
 
 import { COURSES, Course, RATINGS } from './course.js';
-import { grabName, GRAB_NAMES, PALETTE, LENSES, JACKET_STYLES, PANTS_FITS, HEADWEAR, PRESETS, normalizeLook } from './gear.js';
+import { grabName, GRAB_NAMES, PALETTE, LENSES, JACKET_STYLES, PANTS_FITS, HEADWEAR, HANDS, GRAPHICS, PRESETS, normalizeLook } from './gear.js';
 import { SKIES, WEATHER } from './env.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -727,23 +727,25 @@ export class UI {
         seg('Equipment', S, 'gear', [['ski', 'Skis'], ['board', 'Snowboard']], '', () => build(1));
         seg('Stance', S, 'stance', [['regular', 'Regular'], ['goofy', 'Goofy']], s.gear === 'board' ? 'Which foot leads' : 'Snowboard only');
         if (s.gear !== 'board') seg('Ski poles', S, 'poles', [[true, 'On'], [false, 'Off']]);
-        colours(s.gear === 'board' ? 'Board graphic' : 'Ski graphic', 'gearColor');
+        seg(s.gear === 'board' ? 'Board graphic' : 'Ski graphic', L, 'art', GRAPHICS, 'Ink line art or a bold stripe');
+        colours(L().art === 'ink' ? 'Ink colour' : 'Graphic colour', 'gearColor');
       } else if (tab === 'presets') {
         presets();
       } else if (tab === 'jacket') {
-        seg('Cut', L, 'jacketStyle', JACKET_STYLES, 'Shell, pullover anorak or puffer');
+        seg('Cut', L, 'jacketStyle', JACKET_STYLES, 'Shell, anorak, puffer or hoodie');
         colours('Main colour', 'jacket');
         colours('Trim colour', 'jacket2');
         seg('Hood', L, 'hood', [[false, 'Down'], [true, 'Up']]);
       } else if (tab === 'pants') {
-        seg('Fit', L, 'fit', PANTS_FITS, 'Super baggy stacks over the boots');
+        seg('Fit', L, 'fit', PANTS_FITS, 'Balloon gathers into an ankle cuff');
         colours('Colour', 'pants');
       } else if (tab === 'head') {
-        seg('Headwear', L, 'head', HEADWEAR);
+        seg('Headwear', L, 'head', HEADWEAR, '', () => build(1));
         colours(L().head === 'beanie' ? 'Beanie colour' : 'Helmet colour', 'headColor');
         colours('Goggle lens', 'lens', LENSES);
       } else if (tab === 'extras') {
-        colours('Gloves', 'gloves');
+        seg('Hands', L, 'hands', HANDS);
+        colours(L().hands === 'mitts' ? 'Mitt leather' : 'Gloves', 'gloves');
         seg('Backpack', L, 'pack', [[false, 'Off'], [true, 'On']], 'Uses the trim colour');
       }
       this.setFocus(items, Math.min(focusAt, items.length - 1));
@@ -770,8 +772,10 @@ export class UI {
         jacket: col(),
         jacket2: col(),
         pants: col(),
-        fit: pick(['baggy', 'huge', 'huge']),
+        fit: pick(['baggy', 'huge', 'balloon', 'balloon']),
         head: pick(HEADWEAR)[0],
+        hands: pick(HANDS)[0],
+        art: pick(GRAPHICS)[0],
         hood: Math.random() < 0.35,
         headColor: col(),
         lens: pick(LENSES).hex,
