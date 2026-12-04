@@ -51,6 +51,14 @@ const kb = (k) => `<span class="kbd">${k}</span>`;
 // a prompt that shows the key or the pad button, whichever is in use
 const prompt = (key, role) => `<span class="k-only">${kb(key)}</span><span class="p-only">${pb(role)}</span>`;
 
+// full screen, turned sideways where the browser allows locking it
+function goFullscreen() {
+  const de = document.documentElement;
+  if (document.fullscreenElement) return;
+  const p = de.requestFullscreen ? de.requestFullscreen({ navigationUI: 'hide' }) : null;
+  if (p && p.then) p.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+}
+
 const MEDALS = ['Bronze', 'Silver', 'Gold'];
 export function medalFor(def, score) {
   const m = def.medals || [1e9, 1e9, 1e9];
@@ -139,7 +147,8 @@ export class UI {
     // the menus are laid out for 1280 x 720 and up; in a smaller window
     // everything scales down together so nothing falls off the screen
     const fit = () => {
-      const z = Math.max(0.6, Math.min(1, innerWidth / 1280, innerHeight / 720));
+      // (phones in landscape are short: let the menus shrink further there)
+      const z = Math.max(innerHeight < 500 ? 0.4 : 0.6, Math.min(1, innerWidth / 1280, innerHeight / 720));
       const de = document.documentElement;
       de.style.setProperty('--uiz', z.toFixed(3));
       const w = innerWidth / z;
@@ -151,6 +160,12 @@ export class UI {
     this.focus = null; // {items, index}
     this.views = [];
     this.buildHud();
+  }
+
+  // touch screens: on-screen controls in play, touch hints in the menus
+  setTouch(on) {
+    document.body.classList.toggle('touch', !!on);
+    if (this.titleEl) this.titleEl.querySelector('[data-a="fullscreen"]')?.classList.toggle('hidden', !on || !document.fullscreenEnabled);
   }
 
   // show controller or keyboard prompts everywhere, with the right labels
@@ -275,6 +290,7 @@ export class UI {
             <button class="btn ghost" data-a="locker">${prompt('E', 'y')}<span>Locker</span></button>
             <button class="btn ghost" data-a="controls">${prompt('R', 'select')}<span>Controls</span></button>
             ${DESKTOP ? '<button class="btn ghost" data-a="exit"><span>Quit game</span></button>' : ''}
+            <button class="btn ghost t-btn${document.body.classList.contains('touch') && document.fullscreenEnabled ? '' : ' hidden'}" data-a="fullscreen"><span>Full screen</span></button>
           </div>
         </div>
         <div class="t-card">
@@ -310,6 +326,7 @@ export class UI {
       b.addEventListener('click', () => {
         this.audio.tick();
         if (b.dataset.a === 'exit') DESKTOP.quit();
+        else if (b.dataset.a === 'fullscreen') goFullscreen();
         else on[b.dataset.a]();
       })
     );
@@ -512,6 +529,35 @@ export class UI {
 
   controls(onClose) {
     const G = GRAB_NAMES[this.gear === 'board' ? 'board' : 'ski'];
+    // what each row is on the touch screen: the stick, Pop, and the grab
+    // buttons, which are labelled with their grab names
+    const T = {
+      'Steer / spin': 'Stick left / right',
+      'Tuck / frontflip': 'Stick up',
+      'Brake / backflip': 'Stick down',
+      'Crouch and pop': 'Hold Pop',
+      'Pre-wind a spin': 'Pop + stick',
+      'Balance on rails': 'Stick left / right',
+      'Tail press (snow or rail)': `Hold ${G[2]}`,
+      'Nose press (snow or rail)': `Hold ${G[3]}`,
+      Butter: 'Press + stick',
+      'Ollie / nollie': 'Pop out of a press',
+      [G[0]]: G[0],
+      [G[1]]: G[1],
+      [G[2]]: G[2],
+      [G[3]]: G[3],
+      [G[4]]: G[4],
+      [G[5]]: `${G[0]} + ${G[1]}`,
+      [G[6]]: `${G[1]} + ${G[2]}`,
+      [G[7]]: `${G[0]} + ${G[2]}`,
+      [G[8]]: `${G[2]} + ${G[3]}`,
+      [G[9]]: `${G[3]} + ${G[4]}`,
+      [G[10]]: `${G[0]} + ${G[4]}`,
+      'Change camera': 'Camera button',
+      'Back to the top': 'Arrow button',
+      Pause: 'Pause button',
+      Fullscreen: 'Full screen, on the title',
+    };
     const rows = [
       ['Riding', null],
       ['Steer / spin', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
@@ -552,11 +598,11 @@ export class UI {
           .map(([a, k, p]) =>
             k === null
               ? `<div class="ctl-sec">${a}</div>`
-              : `<div class="ctl"><span>${a}</span><span class="keys">${k ? `<span class="k-only">${k}</span>` : '<span class="k-only dim">pad only</span>'}${p ? `<span class="p-only">${p}</span>` : '<span class="p-only dim">keyboard</span>'}</span></div>`
+              : `<div class="ctl"><span>${a}</span><span class="keys">${k ? `<span class="k-only">${k}</span>` : '<span class="k-only dim">pad only</span>'}${p ? `<span class="p-only">${p}</span>` : '<span class="p-only dim">keyboard</span>'}${T[a] ? `<span class="t-only">${T[a]}</span>` : '<span class="t-only dim">pad only</span>'}</span></div>`
           )
           .join('')}</div>
         <div class="tips">
-          <div><b>Pop</b><span><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span> through the transition and release at the lip for more height.</span></div>
+          <div><b>Pop</b><span><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span><span class="t-only">Hold Pop</span> through the transition and release at the lip for more height.</span></div>
           <div><b>Rotate</b><span>Spins and flips keep their momentum. Let go early so they settle before you land, and release any grab first. Hold a grab longer to tweak it.</span></div>
           <div><b>Butter</b><span>Hold a press and steer to spin on the snow. Keep the press until it comes round, or the edge catches. Pop out of it to carry the spin into the air.</span></div>
           <div><b>Land</b><span>Skis along your direction of travel, forwards or switch. Linked tricks build a combo; a crash loses it.</span></div>

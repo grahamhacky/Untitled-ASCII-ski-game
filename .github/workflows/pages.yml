@@ -1,0 +1,49 @@
+# Publishes the browser version of SENJE Freestyle to GitHub Pages.
+# The game is one self-contained file (web/dist/index.html), so the site is
+# that file plus nothing else. Turn it on once in the repository settings:
+# Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Browser game
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Site folder
+        run: |
+          mkdir -p site
+          cp web/dist/index.html site/index.html
+          touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

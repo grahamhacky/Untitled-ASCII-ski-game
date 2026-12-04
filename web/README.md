@@ -113,14 +113,19 @@ the wipeout and the speedometer follows the sliding body.
   pores and a cold flush on the nose and cheeks, in seven skin tones. The
   helmet, beanie and goggles are sized to that head. The default kit is a
   navy sweatshirt: a relaxed hip-length hoodie in brushed fleece with a
-  ribbed waistband, slim sleeves ending in ribbed cuffs, a low crew neck with
-  the hood lying on the back, a kangaroo pocket, drawcords and an embroidered
-  flame tag; black balloon pants that gather into ribbed ankle cuffs with piping, a
-  matte skate lid, chrome-mirror goggles, yellow leather work mitts with knit
+  ribbed waistband, square dropped shoulders, slim sleeves ending in ribbed
+  cuffs, a crew neckline at the base of the neck where the hood's doubled
+  edge crosses over at the front, the hood itself lying flat on the upper
+  back with its centre seam, a kangaroo pocket, drawcords from metal eyelets
+  and an embroidered flame tag; black balloon pants that gather into ribbed
+  ankle cuffs with piping, a matte skate lid, goggles (a moulded frame with a
+  nose cutout, a toric mirrored lens with a thin-film sheen, face foam,
+  hinged outriggers and a printed strap), yellow leather work mitts with knit
   cuffs and cream skis drawn with navy ink line art. Other cuts: a shell, a
   pullover anorak (half zip, kangaroo pocket) or a quilted puffer; pants in
   regular, baggy or super-baggy fits that break over the boots in deep
-  stacks; hood up or down; a vented helmet or a ribbed beanie; gloves instead
+  stacks; hood up (draped from the crown to the collar) or down; a vented
+  helmet or a ribbed beanie; gloves instead
   of mitts; an optional park pack.
 - **Cloth.** Each fabric has its own weave in the lighting: brushed cotton
   fleece with a soft nap that catches light at grazing angles, nylon
@@ -245,6 +250,25 @@ every jump and rail ahead.
 | Course select: browse / ride | Up, Down / Enter | D-pad or stick / A |
 | Course select: settings / controls / locker | Esc / R / E | Start / Back / Y |
 
+### Touch (phones and tablets)
+
+The game plays in landscape; held upright it asks to be turned sideways.
+
+| Action | Touch |
+| --- | --- |
+| Steer, spin, tuck, brake, flip | Floating stick: put your left thumb down anywhere on the left half |
+| Pop (hold, release to jump) | Pop, the orange button bottom right |
+| Grabs | The five buttons round Pop, each named for its grab |
+| Combo grabs | Two neighbouring grab buttons together (roll your thumb) |
+| Tail press / nose press | Hold the third / fourth grab button on the snow or a rail |
+| Back to the top, camera, pause | The three round buttons at the top |
+| Menus | Tap |
+| Full screen | Full screen, on the course select |
+
+The on-screen controls appear only while riding. Big hits buzz the phone
+where the browser supports vibration. Phones and tablets start on the Medium
+graphics preset the first time; Settings can change it.
+
 Xbox, PlayStation and Switch Pro controllers are supported. On-screen prompts
 switch to the controller's own button labels as soon as you use it, and it
 rumbles on pops, landings, rail grinds and crashes (Settings > Controller rumble).
@@ -275,5 +299,16 @@ npm run dist:linux # the same for Linux
 The Windows build sets the exe icon and version info with go-winres when it
 is installed (`go install github.com/tc-hib/go-winres@latest`), so it can be
 built from Linux without Wine.
+
+### Browser version
+
+`dist/index.html` is the whole game in one file. It runs from disk with a
+double-click, or from any static web host; there is nothing else to upload.
+The repository includes a GitHub Pages workflow
+(`.github/workflows/pages.yml`) that tests, builds and publishes it on every
+push to `main` that touches `web/`. Turn it on once under Settings > Pages >
+Build and deployment > Source: GitHub Actions, and the game is served at
+`https://<owner>.github.io/<repository>/`. It can also be run by hand from the
+Actions tab.
 
 The original Go version in the repository root is unchanged.

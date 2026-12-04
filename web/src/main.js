@@ -14,6 +14,7 @@ import { Post } from './post.js';
 import { Rider } from './rider.js';
 import { Effects } from './fx.js';
 import { SpeedLines } from './speedlines.js';
+import { TouchControls } from './touch.js';
 import { ChaseCam } from './camera.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -32,6 +33,8 @@ const QUALITY = {
 };
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
+// a touch screen with no fine pointer: a phone or tablet
+const TOUCH_FIRST = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 
 const defaults = { sky: 'course', weather: 'course', quality: 'high', camera: 1, invert: false, fps: false, volume: 0.8, rumble: true, gear: 'ski', stance: 'regular', poles: true, look: null };
 
@@ -43,6 +46,9 @@ function loadSave() {
     s = {};
   }
   const settings = { ...defaults, ...(s.settings || {}) };
+  // phones and tablets start on a lighter preset the first time; it can be
+  // raised in Settings like anywhere else
+  if (!(s.settings && s.settings.quality) && TOUCH_FIRST) settings.quality = 'medium';
   // older saves picked one of four outfits; carry that over as a look
   // the kit was restyled in look version 2: older saves start from the new default
   if (!settings.look || (settings.lookV || 1) < 2) settings.look = { ...DEFAULT_LOOK };
@@ -75,6 +81,9 @@ class Game {
     this.ui.gear = this.settings.gear;
     this.input.rumbleOn = this.settings.rumble;
     this.input.onDevice = (pad, style) => this.ui.setDevice(pad, style);
+    this.touch = new TouchControls(this.input);
+    this.input.onTouch = (on) => this.ui.setTouch(on);
+    if (TOUCH_FIRST) this.input.markTouch();
     this.input.onConnect = (on, name) => {
       this.setNotice(on ? `${name} connected` : `${name} disconnected`, 3);
       if (on) this.input.rumble(0.3, 0.5, 160);
@@ -510,6 +519,9 @@ class Game {
     this.last = now;
     const dt = clamp(real, 0, 1 / 20);
     if (real > 0) this.fps = this.fps * 0.95 + (1 / Math.max(real, 1e-3)) * 0.05;
+    // the on-screen controls show while riding on a touch screen, and never over a menu
+    this.touch.setGear(this.settings.gear);
+    this.touch.setVisible(this.input.usingTouch && (this.state === 'ride' || this.state === 'lift') && !this.ui.focus);
     if (this.state === 'loading' || !this.scene) {
       // the select screen keeps working while a course builds behind it
       if (this.softLoading && this.ui.titleEl) {

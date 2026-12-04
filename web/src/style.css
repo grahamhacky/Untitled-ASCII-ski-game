@@ -28,8 +28,10 @@
 
 * { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; height: 100%; background: #0a0c10; overflow: hidden; }
-body { font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; }
-canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; transition: opacity 0.45s ease, filter 0.45s ease; }
+/* phones: no pull-to-refresh, double-tap zoom, tap flashes or long-press callouts */
+html { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+body { font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none; }
+canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; transition: opacity 0.45s ease, filter 0.45s ease; }
 body.switching canvas#view { opacity: 0.35; filter: blur(8px) saturate(0.7); }
 button { font: inherit; color: inherit; }
 
@@ -64,6 +66,10 @@ button { font: inherit; color: inherit; }
 body.pad .p-only { display: initial; }
 body.pad .k-only { display: none; }
 body.pad div.p-only, body.pad .br > .p-only { display: block; }
+/* touch screens: touch hints replace both */
+.t-only { display: none; }
+body.touch .t-only { display: initial; }
+body.touch .k-only, body.touch .p-only { display: none !important; }
 .pb {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin: 0 2px;
   border-radius: 10px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.28);
@@ -462,3 +468,67 @@ html.ui-tiny .pause { justify-content: center; padding-left: 4vw; }
 .preset.on { border-color: var(--accent); }
 .btn.small { font-size: 14px; padding: 8px 14px; }
 html.ui-narrow .panel.lk { width: 420px; }
+
+
+/* --- touch controls ------------------------------------------------------------
+   Thumb-sized, low-contrast glass so the slope stays the picture. The stick
+   floats under the left thumb; Pop and the grab arc sit under the right. */
+#touch { position: fixed; inset: 0; z-index: 12; pointer-events: none; transition: opacity 0.3s ease; touch-action: none; }
+#touch.off { opacity: 0; visibility: hidden; transition: opacity 0.2s ease, visibility 0s linear 0.2s; }
+#touch.off * { pointer-events: none !important; }
+#touch button { appearance: none; -webkit-appearance: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: none; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+#touch svg { width: 22px; height: 22px; fill: currentColor; }
+
+.tc-zone { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; pointer-events: auto; touch-action: none; }
+
+.tc-stick { position: absolute; width: 0; height: 0; pointer-events: none; }
+.tc-stick.idle { left: calc(env(safe-area-inset-left, 0px) + 150px); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); opacity: 0.42; }
+.tc-base { position: absolute; left: -64px; top: -64px; width: 128px; height: 128px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.4); background: radial-gradient(circle, rgba(10, 13, 18, 0.12) 0 45%, rgba(10, 13, 18, 0.34) 70%); box-shadow: 0 0 0 1px rgba(10, 13, 18, 0.25) inset; transition: opacity 0.2s ease; }
+.tc-base i { position: absolute; background: rgba(255, 255, 255, 0.28); }
+.tc-base i:nth-child(1) { left: 50%; top: 14px; bottom: 14px; width: 1px; }
+.tc-base i:nth-child(2) { top: 50%; left: 14px; right: 14px; height: 1px; }
+.tc-knob { position: absolute; left: -27px; top: -27px; width: 54px; height: 54px; border-radius: 50%; background: rgba(245, 247, 250, 0.9); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 5px rgba(245, 247, 250, 0.16); }
+.tc-stick.idle .tc-knob { transition: transform 0.18s var(--ease); }
+
+.tc-top { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 40px); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 2; }
+.tc-round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(10, 13, 18, 0.5); color: var(--ink); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.tc-round.down { background: rgba(245, 247, 250, 0.85); color: #0a0c10; }
+
+.tc-pad { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 22px); bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); width: 252px; height: 252px; pointer-events: none; }
+.tc-pop { position: absolute; right: 0; bottom: 0; width: 96px; height: 96px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), 0 0 0 6px rgba(255, 90, 31, 0.18); transition: transform 0.08s ease, box-shadow 0.12s ease; }
+.tc-pop span { font: 800 26px/0.9 var(--display); letter-spacing: 0.06em; text-transform: uppercase; font-style: italic; }
+.tc-pop em { font: 700 9px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; font-style: normal; opacity: 0.6; }
+.tc-pop.down { transform: scale(0.92); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 10px rgba(255, 90, 31, 0.28); }
+.tc-grab { position: absolute; width: 54px; height: 54px; border-radius: 50%; background: rgba(10, 13, 18, 0.52); color: var(--ink); display: grid; place-items: center; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.3) inset; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: transform 0.08s ease, background 0.1s ease; }
+.tc-grab span { font: 700 11px/1.02 var(--display); letter-spacing: 0.04em; text-transform: uppercase; text-align: center; padding: 0 4px; max-width: 54px; }
+.tc-grab.down { background: rgba(245, 247, 250, 0.9); color: #0a0c10; transform: scale(0.94); }
+/* an arc round Pop, from its left round to above it, so neighbours are one thumb roll apart for combos */
+.tc-grab.g0 { left: 47px; top: 198px; }
+.tc-grab.g1 { left: 51px; top: 136px; }
+.tc-grab.g2 { left: 83px; top: 83px; }
+.tc-grab.g3 { left: 136px; top: 51px; }
+.tc-grab.g4 { left: 198px; top: 47px; }
+
+/* on touch the keyboard hint lines are replaced by the controls themselves */
+body.touch #hud .br { display: none; }
+/* the speed gauge moves up out from under the left thumb */
+body.touch #hud .bl { bottom: auto; top: 50%; transform: translateY(-50%) scale(0.8); transform-origin: left center; }
+
+/* short screens (phones on their side): a slightly smaller cluster */
+@media (max-height: 430px) {
+  .tc-pad { transform: scale(0.84); transform-origin: right bottom; }
+  .tc-stick.idle { left: calc(env(safe-area-inset-left, 0px) + 118px); bottom: calc(env(safe-area-inset-bottom, 0px) + 112px); }
+  .tc-top { top: calc(env(safe-area-inset-top, 0px) + 30px); }
+}
+
+/* phones held upright: ask for landscape */
+#rotate { display: none; }
+@media (orientation: portrait) {
+  body.touch #rotate { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #0a0c10; text-align: center; padding: 32px; }
+}
+#rotate .rot-card { display: grid; justify-items: center; gap: 14px; max-width: 280px; }
+#rotate svg { width: 64px; height: 64px; color: var(--ink); animation: rot-turn 2.4s var(--ease) infinite; }
+#rotate b { font: 800 30px/1 var(--display); text-transform: uppercase; letter-spacing: 0.04em; font-style: italic; }
+#rotate span { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+#rotate i { display: block; width: 36px; height: 3px; background: var(--accent); transform: skewX(var(--skew)); }
+@keyframes rot-turn { 0%, 20% { transform: rotate(0deg); } 55%, 100% { transform: rotate(-90deg); } }

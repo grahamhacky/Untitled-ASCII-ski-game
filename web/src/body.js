@@ -747,7 +747,7 @@ const CUTS = {
   puffer: { w: 1.2, hem: 0.84, sl: 1.34, puff: 1 },
   // a hooded sweatshirt: relaxed, hip length on a ribbed waistband, ribbed
   // cuffs, cut low at the neck with the hood lying on the back
-  hoodie: { w: 1.03, hem: 0.9, sl: 1.0, puff: 0, fleece: 1, top: 1.468 },
+  hoodie: { w: 1.03, hem: 0.9, sl: 1.0, puff: 0, fleece: 1, top: 1.44 },
 };
 
 export function createBody(J, look) {
@@ -831,8 +831,22 @@ export function createBody(J, look) {
         ? new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.78, sheen: 0.15 })
         : new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.6 }),
     helmetTrim: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 }),
-    lens: new THREE.MeshPhysicalMaterial({ color: o.lens, metalness: 1, roughness: 0.05, envMapIntensity: 1.8, clearcoat: 1 }),
-    frame: new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.55 }),
+    // a mirrored toric lens: a metallic coating over tinted polycarbonate,
+    // with the thin-film rainbow of a real mirror finish at grazing angles
+    lens: new THREE.MeshPhysicalMaterial({
+      color: o.lens,
+      metalness: 0.9,
+      roughness: 0.17,
+      envMapIntensity: 1.7,
+      clearcoat: 1,
+      clearcoatRoughness: 0.03,
+      iridescence: 0.55,
+      iridescenceIOR: 1.7,
+      iridescenceThicknessRange: [260, 620],
+    }),
+    // moulded TPU frame: soft, slightly satin
+    frame: new THREE.MeshPhysicalMaterial({ color: 0x0f1013, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.5 }),
+    foam: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 1 }),
     strap: new THREE.MeshStandardMaterial({ map: strapMap(), roughness: 0.75 }),
   };
   const meshes = [];
@@ -954,7 +968,9 @@ export function createBody(J, look) {
   {
     const hemY = C.hem - F.drop * 0.5;
     // the seat of the pants at a height, so the jacket always covers it
-    const seatR = (y) => table([[0.83 - F.drop, 0.05], [0.86 - F.drop, 0.16], [0.92 - F.drop * 0.5, 0.19], [1.0, 0.187], [1.1, 0.178]], y)[0] * (1 + (F.t - 1) * sstep(1.1, 0.9, y));
+    // (above the waistband it no longer matters: the clamp fades out so the
+    // chest and shoulders can narrow to the neck)
+    const seatR = (y) => table([[0.83 - F.drop, 0.05], [0.86 - F.drop, 0.16], [0.92 - F.drop * 0.5, 0.19], [1.0, 0.187], [1.1, 0.178]], y)[0] * (1 + (F.t - 1) * sstep(1.1, 0.9, y)) * (1 - sstep(1.12, 1.24, y));
     const topY = C.top || 1.555;
     // the sweatshirt body: a ribbed band snug over the pants at the hips, the
     // fleece bloused over it, relaxed through the chest and a crew-height
@@ -968,10 +984,15 @@ export function createBody(J, look) {
           [1.06, 0.2, 0.162, 0.008],
           [1.16, 0.19, 0.156, 0.012],
           [1.26, 0.192, 0.158, 0.016],
-          [1.33, 0.19, 0.146, 0.012],
-          [1.385, 0.172, 0.128, 0.004],
-          [1.435, 0.13, 0.108, -0.002],
-          [topY, 0.071, 0.074, 0.012],
+          // square shoulders out to the dropped seams, then a short slope in
+          // to a crew-height opening that sits at the base of the neck, well
+          // below the chin
+          [1.33, 0.2, 0.148, 0.012],
+          [1.39, 0.206, 0.142, 0.008],
+          [1.41, 0.196, 0.132, 0.004],
+          [1.424, 0.168, 0.114, 0.0],
+          [1.433, 0.128, 0.098, -0.002],
+          [topY, 0.068, 0.066, -0.004],
         ],
         y
       );
@@ -1066,35 +1087,193 @@ export function createBody(J, look) {
     add(torso, M.jacket);
 
     // hood rolled up behind the collar (or worn up, built with the headwear)
-    const hood = new THREE.SphereGeometry(1, 28, 16);
-    const hp = hood.attributes.position;
-    for (let i = 0; i < hp.count; i++) {
-      const x = hp.getX(i);
-      const y = hp.getY(i);
-      const z = hp.getZ(i);
-      const f = 1 + 0.08 * Math.sin(x * 9 + y * 5) + 0.05 * Math.sin(z * 11 - x * 4);
-      hp.setXYZ(i, x * 0.13 * f, y * 0.07 * f, z * 0.06 * f);
+    if (!C.fleece) {
+      const hood = new THREE.SphereGeometry(1, 28, 16);
+      const hp = hood.attributes.position;
+      for (let i = 0; i < hp.count; i++) {
+        const x = hp.getX(i);
+        const y = hp.getY(i);
+        const z = hp.getZ(i);
+        const f = 1 + 0.08 * Math.sin(x * 9 + y * 5) + 0.05 * Math.sin(z * 11 - x * 4);
+        hp.setXYZ(i, x * 0.13 * f, y * 0.07 * f, z * 0.06 * f);
+      }
+      hood.computeVertexNormals();
+      hood.translate(0, 0.075, -0.125 - (C.w - 1) * 0.12);
+      if (!look.hood) add(rigid(hood, B.chest, restM), M.jacket);
     }
-    hood.computeVertexNormals();
-    hood.translate(0, 0.075, -0.125 - (C.w - 1) * 0.12);
-    // a sweatshirt's hood lies flat on the upper back, just behind the neck
-    if (C.fleece) {
-      hood.scale(0.88, 0.72, 0.82);
-      hood.translate(0, -0.006, 0.03);
-    }
-    if (!look.hood) add(rigid(hood, B.chest, restM), M.jacket);
     if (C.fleece && !look.hood) {
-      // drawcords hanging from the neck opening
+      // A sweatshirt's hood worn down. Its opening is a doubled, rolled edge
+      // that sits round the base of the neck and crosses over itself at the
+      // front; the hood itself lies flat on the upper back as a soft panel
+      // with a centre seam. Both are built in rest space on the torso surface.
+      const surf = (y, a, out) => {
+        const [rx, rz, dx, dz, disp] = sweatshirt(Math.min(y, topY), a);
+        const sa = Math.sin(a);
+        const ca = Math.cos(a);
+        const ex = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / 2.5);
+        const ez = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / 2.5);
+        return out.set(ex * (rx + disp) + dx, y, ez * (rz + disp) + dz);
+      };
+      const toChest = restM[B.chest].clone().invert();
+      const finish = (pos, uv, idx, loose, ref) => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        // outside out: the normal at a reference vertex must face away from the neck
+        const nn = geo.attributes.normal;
+        const pp = geo.attributes.position;
+        const k = ref;
+        const out = nn.getX(k) * pp.getX(k) + nn.getZ(k) * pp.getZ(k) + nn.getY(k) * 0.2;
+        if (out < 0) {
+          for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+          geo.setIndex(idx);
+          geo.computeVertexNormals();
+        }
+        geo.applyMatrix4(toChest);
+        const g2 = rigid(geo, B.chest, restM);
+        const la = g2.attributes.aLoose;
+        for (let i = 0; i < la.count; i++) la.setX(i, loose);
+        return g2;
+      };
+      const P = new THREE.Vector3();
+      const Q = new THREE.Vector3();
+      const D = new THREE.Vector3();
+      const T = new THREE.Vector3();
+      const N = new THREE.Vector3();
+      const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+      // the rolled edge: high behind the neck, dipping to a crossover at the front
+      {
+        const RING = 120;
+        const SEG = 14;
+        const pos = [];
+        const uv = [];
+        const idx = [];
+        const edgeY = (a) => topY - 0.009 - 0.034 * Math.exp(-Math.pow(wrapA(a) / 0.62, 2));
+        for (let i = 0; i <= RING; i++) {
+          const a = (i / RING) * Math.PI * 2;
+          const y = edgeY(a);
+          surf(y, a, P);
+          // the direction up the torso surface towards the neck, round the ring,
+          // and out of the surface
+          surf(y + 0.012, a, Q);
+          D.subVectors(Q, P);
+          if (D.lengthSq() < 1e-8) D.set(0, 1, 0);
+          D.normalize();
+          surf(edgeY(a + 0.02), a + 0.02, Q);
+          T.subVectors(Q, P).normalize();
+          N.crossVectors(T, D).normalize();
+          if (N.x * P.x + N.z * P.z < 0) N.negate();
+          // fuller where the hood's bulk gathers at the back, thinner at the front
+          const back = 0.5 - 0.5 * Math.cos(a);
+          const wide = 0.013 + 0.005 * back;
+          const thick = 0.007 + 0.004 * back;
+          // the two ends overlap a little at the front, one over the other
+          const lap = 0.003 * Math.exp(-Math.pow(wrapA(a) / 0.12, 2)) * (wrapA(a) > 0 ? 1 : -0.4);
+          for (let j = 0; j <= SEG; j++) {
+            const t = (j / SEG) * Math.PI * 2;
+            // a flattened, rolled section lying along the surface
+            const cu = Math.cos(t) * wide;
+            const sv = Math.sin(t);
+            const cv = (sv > 0 ? sv * thick : sv * 0.002) + lap;
+            const x = P.x + D.x * (cu + 0.004) + N.x * (cv + 0.003);
+            const yy = P.y + D.y * (cu + 0.004) + N.y * (cv + 0.003);
+            const z = P.z + D.z * (cu + 0.004) + N.z * (cv + 0.003);
+            pos.push(x, yy, z);
+            uv.push(i / RING, 0.86 + 0.06 * (j / SEG));
+          }
+        }
+        const rr = SEG + 1;
+        for (let i = 0; i < RING; i++) {
+          for (let j = 0; j < SEG; j++) {
+            const a0 = i * rr + j;
+            idx.push(a0, a0 + rr, a0 + 1, a0 + 1, a0 + rr, a0 + rr + 1);
+          }
+        }
+        add(finish(pos, uv, idx, 0.05, Math.floor(RING / 2) * rr + Math.floor(SEG / 4)), M.jacket);
+      }
+      // the hood body, lying flat down the upper back
+      {
+        const NU = 30;
+        const NV = 22;
+        const pos = [];
+        const uv = [];
+        const idx = [];
+        const y0 = topY - 0.004;
+        const drop = 0.25;
+        for (let jv = 0; jv <= NV; jv++) {
+          const v = jv / NV;
+          const y = y0 - v * drop;
+          // a shield outline: full width under the collar, rounding to the tip
+          const half = 0.95 * Math.pow(Math.max(0, 1 - Math.pow(v, 2.4)), 0.5) + 0.02;
+          for (let iu = 0; iu <= NU; iu++) {
+            const s2 = (iu / NU) * 2 - 1;
+            const a = Math.PI + s2 * half;
+            surf(y, a, P);
+            // outward from the body
+            surf(y, a + 0.01, Q);
+            T.subVectors(Q, P).normalize();
+            surf(y + 0.01, a, Q);
+            D.subVectors(Q, P).normalize();
+            N.crossVectors(T, D).normalize();
+            if (N.x * P.x + N.z * P.z < 0) N.negate();
+            // the bulk of two fabric layers, puffed in the middle and lying
+            // flat at the rim, with soft diagonal folds and a seam down the centre
+            const across = Math.pow(Math.max(0, 1 - s2 * s2), 0.55);
+            const down = Math.pow(Math.max(0, 1 - Math.pow(v, 3)), 0.6) * (0.7 + 0.3 * (1 - v));
+            const folds = 0.0035 * Math.sin(s2 * 5.5 + v * 7) * across * down + 0.002 * Math.sin(v * 15 - s2 * 3) * across;
+            const seam = -0.004 * Math.exp(-Math.pow(s2 / 0.06, 2)) * down;
+            // a doubled, stitched rim that stands proud of the back all round
+            const rimK = Math.max(1 - across / 0.35, 0) + Math.max(0, (v - 0.9) / 0.1);
+            const h = 0.006 + 0.004 * Math.min(1, rimK) + 0.022 * across * down + folds + seam;
+            pos.push(P.x + N.x * h, P.y + N.y * h, P.z + N.z * h);
+            uv.push(0.5 + s2 * half * 0.15, 0.5 + 0.35 * (1 - v));
+          }
+        }
+        const rr = NU + 1;
+        for (let j = 0; j < NV; j++) {
+          for (let i = 0; i < NU; i++) {
+            const a0 = j * rr + i;
+            idx.push(a0, a0 + rr, a0 + 1, a0 + 1, a0 + rr, a0 + rr + 1);
+          }
+        }
+        add(finish(pos, uv, idx, 0.06, Math.floor(NV / 2) * rr + Math.floor(NU / 2)), M.jacket);
+      }
+      // drawcords: out of eyelets either side of the crossover, then hanging
+      // down the chest, resting on the fleece
       for (const sx of [1, -1]) {
-        // they hang from the hood's front over the chest
-        const cord = new THREE.CylinderGeometry(0.004, 0.004, 0.17, 6);
-        cord.rotateX(-0.12);
-        cord.translate(sx * 0.04, 0.035, 0.152);
-        const tip = new THREE.CylinderGeometry(0.0065, 0.0065, 0.024, 8);
-        tip.rotateX(-0.12);
-        tip.translate(sx * 0.04, -0.058, 0.162);
+        const pts = [];
+        const a0 = sx * 0.21;
+        const yTop = topY - 0.009 - 0.034 * Math.exp(-Math.pow(a0 / 0.62, 2)) - 0.004;
+        for (let k = 0; k <= 8; k++) {
+          const f = k / 8;
+          const y = yTop - f * 0.15;
+          // the cords swing in a little towards the centre as they fall
+          const a = a0 * (1 - 0.18 * f) + sx * 0.02 * Math.sin(f * 3);
+          surf(y, a, P);
+          const r = Math.hypot(P.x, P.z) || 1;
+          pts.push(new THREE.Vector3(P.x + (P.x / r) * 0.006, y, P.z + (P.z / r) * 0.006));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const cord = new THREE.TubeGeometry(curve, 24, 0.0036, 7, false);
+        cord.applyMatrix4(toChest);
         add(rigid(cord, B.chest, restM), M.gaiter);
+        const end = pts[pts.length - 1];
+        const dir = new THREE.Vector3().subVectors(end, pts[pts.length - 2]).normalize();
+        const tip = new THREE.CylinderGeometry(0.0055, 0.0048, 0.022, 10);
+        tip.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate())));
+        tip.translate(end.x + dir.x * 0.009, end.y + dir.y * 0.009, end.z + dir.z * 0.009);
+        tip.applyMatrix4(toChest);
         add(rigid(tip, B.chest, restM), M.frame);
+        // metal eyelet where the cord comes out of the hood edge
+        const eye = new THREE.TorusGeometry(0.0055, 0.0018, 6, 14);
+        surf(yTop + 0.006, a0, P);
+        const r = Math.hypot(P.x, P.z) || 1;
+        eye.lookAt(new THREE.Vector3(P.x / r, 0.3, P.z / r));
+        eye.translate(P.x + (P.x / r) * 0.012, yTop + 0.006, P.z + (P.z / r) * 0.012);
+        eye.applyMatrix4(toChest);
+        add(rigid(eye, B.chest, restM), M.frame);
       }
     }
 
@@ -1106,7 +1285,7 @@ export function createBody(J, look) {
       const up = sgn > 0 ? B.upL : B.upR;
       const fo = sgn > 0 ? B.foreL : B.foreR;
       // a sweatshirt's dropped shoulder seam starts lower and further out
-      const start = C.fleece ? V(0.13 * sgn, 1.36, 0) : V(0.12 * sgn, 1.385, 0);
+      const start = C.fleece ? V(0.12 * sgn, 1.34, 0) : V(0.12 * sgn, 1.385, 0);
       const wrist = rest[ha].clone();
       const dir = wrist.clone().sub(rest[el]).normalize();
       const end = wrist.clone().addScaledVector(dir, 0.03);
@@ -1126,8 +1305,9 @@ export function createBody(J, look) {
             // soft rings above a snug ribbed cuff at the wrist
             const [r] = table(
               [
-                [0, 0.08],
-                [dShoulder, 0.076],
+                [0, 0.06],
+                [dShoulder, 0.064],
+                [dShoulder + 0.06, 0.068],
                 [dShoulder + 0.1, 0.07],
                 [dElbow, 0.064],
                 [dElbow + 0.1, 0.06],
@@ -1384,6 +1564,11 @@ export function createBody(J, look) {
       y *= 1 - 0.1 * Math.max(0, crown - 0.55);
       x *= 0.93 * (1 + 0.03 * (1 - crown));
       z *= z < 0 ? 1.12 : 1.04;
+      // the front edge is cut high so the goggles sit under it, not inside it
+      if (z > 0) {
+        const w = Math.exp(-Math.pow(Math.atan2(x, z) / 1.0, 4));
+        y += (Math.max(y, R * 0.2) - y) * w;
+      }
       // two vent channels each side of the centre line on the crown
       const ch = Math.max(0, crown - 0.45) * (Math.exp(-(((x - 0.035) / 0.008) ** 2)) + Math.exp(-(((x + 0.035) / 0.008) ** 2))) * (z > -0.06 ? 1 : 0.4);
       const n = Math.hypot(x, y, z) || 1;
@@ -1398,10 +1583,11 @@ export function createBody(J, look) {
     // a short brim over the goggles
     const brim = new THREE.CylinderGeometry(R * 1.0, R * 1.03, 0.012, 40, 1, false, -0.9, 1.8);
     brim.scale(0.95, 1, 1.12);
-    brim.translate(0, H0 + 0.035 + 0.018, -0.006);
+    brim.translate(0, H0 + 0.035 + 0.026, -0.006);
     add(rigid(brim, B.head, restM), M.helmet);
     // rubber trim along the lower edge
-    const trim = new THREE.TorusGeometry(R * 0.93, 0.0075, 8, 56);
+    const trim = new THREE.TorusGeometry(R * 0.93, 0.0075, 8, 56, Math.PI * 2 - 2.3);
+    trim.rotateZ(Math.PI / 2 + 1.15);
     trim.rotateX(Math.PI / 2);
     trim.scale(1, 1, 1.12);
     trim.translate(0, H0 + 0.035 - R * 0.31, -0.012);
@@ -1434,7 +1620,9 @@ export function createBody(J, look) {
     shellG.computeVertexNormals();
     shellG.translate(0, H0 + 0.038, -0.012);
     add(rigid(shellG, B.head, restM), M.helmet);
-    const edge = new THREE.TorusGeometry(R * 0.98, 0.006, 8, 64);
+    // (round the sides and back only: across the face the goggles sit there)
+    const edge = new THREE.TorusGeometry(R * 0.98, 0.006, 8, 64, Math.PI * 2 - 2.3);
+    edge.rotateZ(Math.PI / 2 + 1.15);
     edge.rotateX(Math.PI / 2);
     edge.scale(0.95, 1, 1.08);
     edge.translate(0, H0 + 0.038 - R * 0.5, -0.014);
@@ -1523,41 +1711,276 @@ export function createBody(J, look) {
 
   // the hood worn up over the helmet or beanie, open at the face
   function hoodUp(H0, R) {
-    const g = new THREE.SphereGeometry(1, 48, 24, Math.PI / 2 + 1.05, Math.PI * 2 - 2.1, 0, Math.PI * 0.74);
-    const gp = g.attributes.position;
-    for (let i = 0; i < gp.count; i++) {
-      const x = gp.getX(i);
-      const y = gp.getY(i);
-      const z = gp.getZ(i);
-      // soft folds and a peak at the crown
-      const f = 1 + 0.035 * Math.sin(x * 14 + y * 9) + 0.025 * Math.sin(z * 17 - y * 6);
-      gp.setXYZ(i, x * R * f, y * R * 1.08 * f + Math.max(0, y) * 0.012, z * R * 1.18 * f - 0.012);
+    // Built in rest space round the head and down to the jacket's neckline,
+    // so it drapes from the crown over the ears to the collar instead of
+    // floating as a cap. Two layers of fabric with a turned edge round the
+    // face. The crown follows the head; the lower part follows the chest.
+    const HY = 1.48 + H0 + 0.04;
+    const collarY = (C.top || 1.555) - 0.006;
+    const [crx, crz] = C.fleece ? [0.086, 0.084] : [0.114, 0.12];
+    const A0 = 1.05;
+    const NA = 56;
+    const NT = 16;
+    const NK = 9;
+    const TH = Math.PI * 0.74;
+    const outer = [];
+    const wts = [];
+    const loose = [];
+    const uv = [];
+    const capAt = (a, th) => {
+      const sn = Math.sin(th);
+      const cs = Math.cos(th);
+      const x0 = Math.sin(a) * sn;
+      const z0 = Math.cos(a) * sn;
+      const f = 1 + 0.035 * Math.sin(x0 * 14 + cs * 9) + 0.025 * Math.sin(z0 * 17 - cs * 6);
+      return [x0 * R * f, HY + cs * R * 1.08 * f + Math.max(0, cs) * 0.012, z0 * R * 1.18 * f - 0.02];
+    };
+    for (let i = 0; i <= NA; i++) {
+      const a = A0 + (i / NA) * (Math.PI * 2 - 2 * A0);
+      const rim = capAt(a, TH);
+      for (let j = 0; j <= NT + NK; j++) {
+        let p;
+        let w;
+        if (j <= NT) {
+          p = capAt(a, (j / NT) * TH);
+          w = 1;
+        } else {
+          // the skirt: from the cap's rim down to just outside the collar,
+          // bellied out a little where the fabric hangs
+          const t = (j - NT) / NK;
+          const e = t * t * (3 - 2 * t);
+          const cx = Math.sin(a) * crx;
+          const cz = Math.cos(a) * crz - 0.004;
+          const r0 = Math.hypot(rim[0], rim[2]) || 1;
+          const belly = 0.012 * Math.sin(Math.PI * t);
+          p = [
+            rim[0] + (cx - rim[0]) * e + (rim[0] / r0) * belly,
+            rim[1] + (collarY - rim[1]) * t,
+            rim[2] + (cz - rim[2]) * e + (rim[2] / r0) * belly,
+          ];
+          w = 1 - e;
+        }
+        outer.push(p);
+        wts.push(w);
+        loose.push(j > NT ? 0.06 : 0.02);
+        uv.push([0.35 + (i / NA) * 0.3, 0.75 - (j / (NT + NK)) * 0.35]);
+      }
     }
+    const rows = NT + NK + 1;
+    // outward normals of the outer layer, for the inner layer's offset
+    const idxO = [];
+    for (let i = 0; i < NA; i++) {
+      for (let j = 0; j < rows - 1; j++) {
+        const a0 = i * rows + j;
+        idxO.push(a0, a0 + 1, a0 + rows, a0 + 1, a0 + rows + 1, a0 + rows);
+      }
+    }
+    const tmp = new THREE.BufferGeometry();
+    tmp.setAttribute('position', new THREE.Float32BufferAttribute(outer.flat(), 3));
+    tmp.setIndex(idxO);
+    tmp.computeVertexNormals();
+    const tn = tmp.attributes.normal;
+    // make the outer normals point away from the head
+    let dot = 0;
+    for (let i = 0; i < outer.length; i += 5) dot += tn.getX(i) * outer[i][0] + tn.getY(i) * (outer[i][1] - HY) + tn.getZ(i) * outer[i][2];
+    const flip = dot < 0 ? -1 : 1;
+    const T = 0.006;
+    const inner = outer.map((p, i) => [p[0] - tn.getX(i) * T * flip, p[1] - tn.getY(i) * T * flip, p[2] - tn.getZ(i) * T * flip]);
+    const n = outer.length;
+    const pos = [...outer, ...inner];
+    const W = [...wts, ...wts];
+    const L = [...loose, ...loose];
+    const U = [...uv, ...uv];
+    const idx = [];
+    const tri = (a, b, c) => (flip > 0 ? idx.push(a, b, c) : idx.push(a, c, b));
+    for (let k = 0; k < idxO.length; k += 3) {
+      tri(idxO[k], idxO[k + 1], idxO[k + 2]);
+      // inner layer faces the head
+      tri(n + idxO[k], n + idxO[k + 2], n + idxO[k + 1]);
+    }
+    // the turned edge round the face: join the layers along both front edges
+    for (const [col, sgn] of [[0, 1], [NA, -1]]) {
+      for (let j = 0; j < rows - 1; j++) {
+        const o0 = col * rows + j;
+        const o1 = o0 + 1;
+        if (sgn > 0) {
+          tri(o0, n + o0, o1);
+          tri(o1, n + o0, n + o1);
+        } else {
+          tri(o0, o1, n + o0);
+          tri(o1, n + o1, n + o0);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos.flat(), 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U.flat(), 2));
+    const si = [];
+    const sw = [];
+    for (const w of W) pushWeights(si, sw, [[B.head, w], [B.chest, 1 - w]]);
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.setAttribute('aLoose', new THREE.Float32BufferAttribute(L, 1));
+    g.setAttribute('aFold', new THREE.Float32BufferAttribute(new Float32Array(pos.length * 4), 4));
+    g.setAttribute('aCrease', new THREE.Float32BufferAttribute(new Float32Array(pos.length), 1));
+    g.setIndex(idx);
     g.computeVertexNormals();
-    g.translate(0, H0 + 0.04, -0.008);
-    add(rigid(g, B.head, restM), M.jacket);
+    add(g, M.jacket);
   }
 
   // zo: how far the goggles sit forward of the head's centre
   function goggles(H0, rad, zo) {
-    const k = rad / 0.142;
-    // goggles: a deep frame with a foam edge, a toric mirrored lens, outriggers
-    const frame = new THREE.CylinderGeometry(0.143, 0.137, 0.072, 48, 2, true, -1.32, 2.64);
-    frame.scale(k, 1, 1.12 * k);
-    frame.translate(0, H0, zo);
-    add(rigid(frame, B.head, restM), M.frame);
-    const lens = new THREE.SphereGeometry(0.15, 48, 12, Math.PI * 0.5 - 1.2, 2.4, Math.PI * 0.5 - 0.245, 0.49);
-    lens.scale(k, 1, 1.1 * k);
-    lens.translate(0, H0, zo);
-    add(rigid(lens, B.head, restM), M.lens);
-    for (const s2 of [1, -1]) {
-      const out = new RoundedBoxGeometry(0.014, 0.05, 0.03, 2, 0.006);
-      out.translate(s2 * 0.142 * k, H0, zo - 0.011);
-      add(rigid(out, B.head, restM), M.frame);
+    // A modern cylindrical goggle built on an elliptic cylinder wrapped round
+    // the face: a moulded frame with a nose cutout, a toric mirrored lens
+    // that stands just proud of it, face foam behind, hinged outriggers and
+    // the strap round the back of the helmet.
+    const k = rad / 0.128;
+    const RX = 0.1289 * k;
+    const RZ = 0.1444 * k;
+    const PHI = 0.95;
+    // a point on the wrap: angle round from the front, height from the eye
+    // line, and an offset out of the surface
+    const at = (phi, y, off) => [Math.sin(phi) * (RX + off), H0 + y, zo + Math.cos(phi) * (RZ + off)];
+    // the outline: a rounded oblong, deeper in the middle, its ends dipping
+    // a little onto the cheekbones, with an arch cut for the nose
+    const rnd = (s2) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(s2), 4)), 0.25);
+    const mid = (s2) => 0.003 - 0.007 * s2 * s2;
+    const hh = (s2) => 0.044 + 0.004 * (1 - s2 * s2);
+    const nose = (s2) => 0.034 * Math.exp(-Math.pow(s2 / 0.17, 2));
+    const top = (s2, ins) => mid(s2) + hh(s2) * rnd(s2) - ins;
+    const bot = (s2, ins) => Math.min(top(s2, ins), mid(s2) - hh(s2) * rnd(s2) + nose(s2) + ins);
+    const NS = 72;
+    const NT = 14;
+    const sAt = (i) => (i / NS) * 2 - 1;
+    // a curved panel over the outline (inset by ins), offset off the wrap,
+    // bulging forward in the middle by bulge (a toric lens is curved top to bottom too)
+    const panel = (ins, off, bulge, phiK) => {
+      const pos = [];
+      const idx = [];
+      for (let i = 0; i <= NS; i++) {
+        const s2 = sAt(i);
+        const y0 = bot(s2, ins);
+        const y1 = top(s2, ins);
+        for (let j = 0; j <= NT; j++) {
+          const t = j / NT;
+          const y = y0 + (y1 - y0) * t;
+          const v = (y - mid(0)) / hh(0);
+          const b = bulge * Math.max(0, 1 - v * v) * (1 - 0.35 * s2 * s2);
+          pos.push(...at(s2 * PHI * phiK, y, off + b));
+        }
+      }
+      for (let i = 0; i < NS; i++) {
+        for (let j = 0; j < NT; j++) {
+          const a0 = i * (NT + 1) + j;
+          idx.push(a0, a0 + NT + 1, a0 + 1, a0 + 1, a0 + NT + 1, a0 + NT + 2);
+        }
+      }
+      return [pos, idx];
+    };
+    // a wall round the outline between two offsets: the frame's sides, the
+    // lens edge, the foam
+    const wall = (insA, offA, insB, offB, phiK) => {
+      const loop = [];
+      for (let i = 0; i <= NS; i++) loop.push([sAt(i), 0]);
+      for (let i = NS; i >= 0; i--) loop.push([sAt(i), 1]);
+      const pos = [];
+      const idx = [];
+      for (const [s2, side] of loop) {
+        const yA = side ? top(s2, insA) : bot(s2, insA);
+        const yB = side ? top(s2, insB) : bot(s2, insB);
+        pos.push(...at(s2 * PHI * phiK, yA, offA));
+        pos.push(...at(s2 * PHI * phiK, yB, offB));
+      }
+      for (let i = 0; i < loop.length - 1; i++) {
+        const a0 = i * 2;
+        idx.push(a0, a0 + 1, a0 + 2, a0 + 2, a0 + 1, a0 + 3);
+      }
+      return [pos, idx];
+    };
+    // outward-facing check against the wrap's centre line
+    const build = ([pos, idx], outward = true) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const n = g.attributes.normal;
+      let dot = 0;
+      for (let i = 0; i < n.count; i += 7) {
+        const px = pos[i * 3];
+        const py = pos[i * 3 + 1] - H0;
+        const pz = pos[i * 3 + 2] - zo;
+        dot += outward ? n.getX(i) * px + n.getZ(i) * pz : n.getY(i) * Math.sign(py) * 0.2 + n.getX(i) * px + n.getZ(i) * pz;
+      }
+      if (dot < 0) {
+        for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+        g.setIndex(idx);
+        g.computeVertexNormals();
+      }
+      return g;
+    };
+    // frame: front face (seen as the rim round the lens), and sides that
+    // taper back to the foam
+    add(rigid(build(panel(0, 0, 0, 1)), B.head, restM), M.frame);
+    const side = build(wall(0, 0.0005, 0.003, -0.02, 1));
+    // the side wall faces away from the middle of the opening, not the wrap axis
+    {
+      const pa = side.attributes.position;
+      const na = side.attributes.normal;
+      let dot = 0;
+      for (let i = 0; i < pa.count; i++) dot += na.getY(i) * (pa.getY(i) - H0 - mid(0));
+      if (dot < 0) {
+        const id = side.index.array;
+        for (let i = 0; i < id.length; i += 3) [id[i + 1], id[i + 2]] = [id[i + 2], id[i + 1]];
+        side.computeVertexNormals();
+      }
     }
-    const strap = new THREE.CylinderGeometry(0.142, 0.142, 0.044, 48, 1, true, 1.32, Math.PI * 2 - 2.64);
-    strap.scale(0.97 * k, 1, 1.13 * k);
-    strap.translate(0, H0 + 0.002, zo + 0.008);
+    side.computeVertexNormals();
+    const sideM = M.frame.clone();
+    sideM.side = THREE.DoubleSide;
+    add(rigid(side, B.head, restM), sideM);
+    // face foam: a soft black band pressed against the face
+    const foam = build(wall(0.003, -0.02, 0.005, -0.032, 0.985));
+    const foamM = M.foam.clone();
+    foamM.side = THREE.DoubleSide;
+    add(rigid(foam, B.head, restM), foamM);
+    // the lens, inset from the frame edge and standing just proud of it
+    add(rigid(build(panel(0.0035, 0.0032, 0.0045, 0.975)), B.head, restM), M.lens);
+    // the lens edge, a thin dark band where the polycarbonate meets the frame
+    const edge = build(wall(0.0035, 0.0034, 0.0035, 0.0006, 0.975));
+    const edgeM = M.frame.clone();
+    edgeM.side = THREE.DoubleSide;
+    add(rigid(edge, B.head, restM), edgeM);
+    // vent slot along the top of the frame, above the lens
+    {
+      const pos = [];
+      const idx = [];
+      const N = 40;
+      for (let i = 0; i <= N; i++) {
+        const s2 = (i / N) * 1.5 - 0.75;
+        const y = top(s2, 0.0016);
+        pos.push(...at(s2 * PHI, y, 0.0012), ...at(s2 * PHI, y - 0.0016, 0.0012));
+      }
+      for (let i = 0; i < N; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+      add(rigid(build([pos, idx]), B.head, restM), M.foam);
+    }
+    // hinged outriggers where the strap clips on
+    for (const s2 of [1, -1]) {
+      const out = new RoundedBoxGeometry(0.012, 0.042, 0.03, 3, 0.005);
+      const phi = s2 * (PHI + 0.06);
+      out.rotateY(phi);
+      const p = at(phi, mid(1) + 0.001, -0.008);
+      out.translate(p[0], p[1], p[2]);
+      add(rigid(out, B.head, restM), M.frame);
+      const pin = new THREE.CylinderGeometry(0.0045, 0.0045, 0.046, 12);
+      const q = at(s2 * (PHI + 0.02), mid(1) + 0.001, -0.004);
+      pin.translate(q[0], q[1], q[2]);
+      add(rigid(pin, B.head, restM), M.frame);
+    }
+    // strap: wide elastic round the back of the helmet
+    const a0 = PHI + 0.1;
+    const strap = new THREE.CylinderGeometry(0.142, 0.142, 0.04, 56, 1, true, a0, Math.PI * 2 - 2 * a0);
+    strap.scale((RX - 0.006) / 0.142, 1, (RZ + 0.004) / 0.142);
+    strap.translate(0, H0 + mid(1), zo);
     add(rigid(strap, B.head, restM), M.strap);
   }
 

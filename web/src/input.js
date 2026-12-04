@@ -1,4 +1,4 @@
-// Keyboard and gamepad. Produces one plain input object per frame.
+// Keyboard, gamepad and touch. Produces one plain input object per frame.
 
 import { grabFromButtons } from './gear.js';
 
@@ -16,8 +16,16 @@ export class Input {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    addEventListener('keydown', () => this.setDevice(false));
+    addEventListener('keydown', () => {
+      this.setDevice(false);
+      this.setTouch(false);
+    });
     addEventListener('mousedown', () => this.setDevice(false));
+    // the on-screen stick (touch.js) writes here, -1..1 like a pad's left stick
+    this.touch = { x: 0, y: 0 };
+    this.usingTouch = false;
+    this.onTouch = null; // (usingTouch) when touch play starts or stops
+    addEventListener('touchstart', () => this.markTouch(), { passive: true, capture: true });
     this.padPrev = {};
     this.usingPad = false;
     this.padStyle = 'xbox';
@@ -48,7 +56,19 @@ export class Input {
     return s === 'ps' ? 'PlayStation controller' : s === 'nintendo' ? 'Nintendo controller' : 'Controller';
   }
 
+  markTouch() {
+    this.setDevice(false);
+    this.setTouch(true);
+  }
+
+  setTouch(on) {
+    if (on === this.usingTouch) return;
+    this.usingTouch = on;
+    if (this.onTouch) this.onTouch(on);
+  }
+
   setDevice(pad) {
+    if (pad) this.setTouch(false);
     if (pad === this.usingPad) return;
     this.usingPad = pad;
     if (this.onDevice) this.onDevice(pad, this.padStyle);
@@ -58,7 +78,11 @@ export class Input {
   rumble(strong, weak, ms) {
     if (!this.rumbleOn) return;
     const p = this.pad();
-    if (!p) return;
+    if (!p) {
+      // phones: a short buzz for the big hits only (landings, crashes, slams)
+      if (this.usingTouch && navigator.vibrate && Math.max(strong, weak) > 0.35) navigator.vibrate(Math.round(Math.min(ms, 220) * Math.max(strong, weak)));
+      return;
+    }
     try {
       const a = p.vibrationActuator;
       if (a && a.playEffect) {
@@ -123,6 +147,14 @@ export class Input {
       camera: this.hit('KeyC'),
       locker: this.hit('KeyE'),
     };
+
+    // the touch stick, like a pad's left stick
+    const tx = this.touch.x;
+    const ty = this.touch.y;
+    if (Math.abs(tx) > Math.abs(steer)) steer = tx;
+    if (Math.abs(ty) > Math.abs(flip)) flip = ty;
+    tuck = tuck || ty < -0.6;
+    brake = brake || ty > 0.6;
 
     const p = this.pad();
     if (!p) {
