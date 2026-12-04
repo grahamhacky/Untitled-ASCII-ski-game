@@ -777,8 +777,11 @@ class Physical {
   // rider holds the body on purpose); handHold pins the hands for grabs.
   step(W, dt, gain, handHold) {
     if (!this.ok || dt <= 0) return this.reset(W);
-    // a teleport (respawn, the lift) snaps back to the animation
-    if (W[J.pelvis].distanceToSquared(this.pt[J.pelvis]) > 4) return this.reset(W);
+    // a teleport (respawn, the lift) snaps back to the animation; riding at
+    // any real speed moves the hips far less than this in one frame
+    const jump = W[J.pelvis].distanceTo(this.pt[J.pelvis]);
+    this.pt[J.pelvis].copy(W[J.pelvis]);
+    if (jump > 1.5 + 45 * dt) return this.reset(W);
     for (let c = 0; c < CHAIN.length; c++) this.len[c] = W[CHAIN[c][0]].distanceTo(W[CHAIN[c][1]]);
     const a = this.a;
     const sub = Math.max(1, Math.ceil(dt * 240));
@@ -1640,9 +1643,9 @@ export class Rider {
         const sub = Math.max(1, Math.ceil(dt * 240));
         const h = dt / sub;
         for (let k = 0; k < sub; k++) {
-          this.swayV.x += (-acc.x * 0.22 - w * w * this.sway.x - 2 * z * w * this.swayV.x) * h;
-          this.swayV.y += (-acc.y * 0.22 - w * w * this.sway.y - 2 * z * w * this.swayV.y) * h;
-          this.swayV.z += (-acc.z * 0.22 - w * w * this.sway.z - 2 * z * w * this.swayV.z) * h;
+          this.swayV.x += (-acc.x * 0.16 - w * w * this.sway.x - 2 * z * w * this.swayV.x) * h;
+          this.swayV.y += (-acc.y * 0.16 - w * w * this.sway.y - 2 * z * w * this.swayV.y) * h;
+          this.swayV.z += (-acc.z * 0.16 - w * w * this.sway.z - 2 * z * w * this.swayV.z) * h;
           this.sway.addScaledVector(this.swayV, h);
         }
         if (this.sway.length() > 0.06) {
