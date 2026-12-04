@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, damp, wrapPI, sign, sstep } from './util.js';
 import { fabricNormal } from './snow.js';
 import { createBody } from './body.js';
+import { normalizeLook, lookFromOutfit } from './gear.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -121,12 +122,97 @@ function skiTexture(accent) {
   return t;
 }
 
-export const OUTFITS = [
-  { name: 'Ember', jacket: 0xa8341a, jacket2: 0x1c1f24, pants: 0x30353d, helmet: 0xe6e4df, lens: 0xff8a33, accent: '#e35a24' },
-  { name: 'Glacier', jacket: 0x3d6f9e, jacket2: 0xe4e6e8, pants: 0xd8d6cf, helmet: 0x1c1e22, lens: 0x6fb7ff, accent: '#58a6ff' },
-  { name: 'Forest', jacket: 0x3f5a3a, jacket2: 0xc9b98f, pants: 0x1d2024, helmet: 0x2f3337, lens: 0xffc04d, accent: '#d6b25a' },
-  { name: 'Mono', jacket: 0xe9e9e6, jacket2: 0x18191b, pants: 0x18191b, helmet: 0x18191b, lens: 0xc8d2e0, accent: '#f2f2f2' },
-];
+// a twin-tip park snowboard along +Z: waist, rounded tips with kick, camber
+const BOARD_L = 1.5;
+function boardGeometry() {
+  const L = BOARD_L;
+  const segs = 72;
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const thick = 0.014;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const z = (t - 0.5) * L;
+    const e = Math.abs(t - 0.5) * 2;
+    // sidecut from 25 cm at the waist to 29 cm at the contact points, then a
+    // round tip
+    let w = lerp(0.25, 0.292, Math.pow(Math.min(e / 0.84, 1), 2));
+    if (e > 0.84) w *= Math.sqrt(Math.max(0, 1 - Math.pow((e - 0.84) / 0.165, 2))) * 0.9 + 0.1 * (1 - (e - 0.84) / 0.16);
+    w = Math.max(w, 0.02);
+    const lift = e > 0.76 ? Math.pow((e - 0.76) / 0.24, 2) * 0.075 : 0;
+    const y = lift + Math.cos((t - 0.5) * Math.PI) * 0.005;
+    pos.push(w / 2, y + thick, z, -w / 2, y + thick, z, w / 2, y, z, -w / 2, y, z);
+    uv.push(0, t, 0.84, t, 0.95, t, 0.99, t);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 4;
+    const b = a + 4;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    idx.push(a + 2, a + 3, b + 2, a + 3, b + 3, b + 2);
+    idx.push(a, a + 2, b, a + 2, b + 2, b);
+    idx.push(a + 1, b + 1, a + 3, a + 3, b + 1, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function boardTexture(accent, base) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 1024;
+  const g = c.getContext('2d');
+  // top sheet: a base colour with a bold diagonal graphic and the mark
+  g.fillStyle = base;
+  g.fillRect(0, 0, 215, 1024);
+  g.fillStyle = accent;
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, 215, 1024);
+  g.clip();
+  for (let i = -4; i < 12; i++) {
+    g.save();
+    g.translate(0, i * 110);
+    g.transform(1, -0.55, 0, 1, 0, 0);
+    g.fillRect(-40, 0, 320, i % 3 === 0 ? 46 : 14);
+    g.restore();
+  }
+  g.restore();
+  g.fillStyle = 'rgba(0,0,0,0.75)';
+  g.fillRect(0, 440, 215, 144);
+  g.fillStyle = '#f1efe9';
+  g.font = 'italic 800 74px "Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+  g.save();
+  g.translate(108, 512);
+  g.rotate(Math.PI / 2);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('SENJE', 0, 4);
+  g.restore();
+  // inserts: two clusters of four
+  g.fillStyle = 'rgba(200,200,200,0.8)';
+  for (const z of [0.33, 0.67]) {
+    for (const dz of [-24, 24]) for (const dx of [-20, 20]) {
+      g.beginPath();
+      g.arc(108 + dx, z * 1024 + dz, 4, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  g.fillStyle = '#c9ccd1';
+  g.fillRect(215, 0, 28, 1024);
+  g.fillStyle = '#0c0c0d';
+  g.fillRect(243, 0, 13, 1024);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+const css = (hex) => '#' + new THREE.Color(hex).getHexString();
 
 // joint indices
 const J = {
@@ -201,6 +287,8 @@ class Ragdoll {
     });
     this.rest = BONES.map(([a, b]) => world[a].distanceTo(world[b]));
     this.limits = LIMITS.map(([a, b, k]) => world[a].distanceTo(world[b]) * k);
+    // strapped to a board, the feet stay a board's width apart
+    this.extra = (this.board ? [[J.ftL, J.ftR], [J.knL, J.ftR], [J.knR, J.ftL]] : []).map(([a, b]) => [a, b, world[a].distanceTo(world[b])]);
     this.t = 0;
   }
 
@@ -238,6 +326,7 @@ class Ragdoll {
         const [i, j] = BONES[b];
         satisfy(P[i], P[j], this.rest[b], 1);
       }
+      for (const [i, j, r] of this.extra) satisfy(P[i], P[j], r, 1);
       for (let l = 0; l < LIMITS.length; l++) {
         const [i, j] = LIMITS[l];
         const d = P[i].distanceTo(P[j]);
@@ -322,7 +411,8 @@ function satisfy(a, b, rest, stiff) {
 // --- the rider -------------------------------------------------------------------
 
 export class Rider {
-  constructor(scene, course, outfitIndex = 0) {
+  // opts: { gear: 'ski' | 'board', stance: 'regular' | 'goofy', poles, look }
+  constructor(scene, course, opts = {}) {
     this.scene = scene;
     this.course = course;
     this.group = new THREE.Group();
@@ -343,14 +433,31 @@ export class Rider {
       pop: 0, landX: 0, landV: 0, flail: 0, flailT: 0, cheer: 0, cheerSide: -1, twist: 0,
       headP: 0, plantL: 0, plantR: 0, lastEdge: 0, press: 0, grabHeld: 0, prep: 0, idle: 0, railHop: 0,
     };
-    this.buildMeshes(outfitIndex);
+    this.buildMeshes(Rider.config(opts));
     this.tmp = { q: new THREE.Quaternion(), m: new THREE.Matrix4(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3() };
     this.skiWorld = [new THREE.Matrix4(), new THREE.Matrix4()];
     this.skiTips = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)];
   }
 
-  buildMeshes(oi) {
-    const o = OUTFITS[oi % OUTFITS.length];
+  static config(opts) {
+    if (typeof opts === 'number') opts = { look: lookFromOutfit(opts) };
+    const gear = opts.gear === 'board' ? 'board' : 'ski';
+    return {
+      gear,
+      goofy: opts.stance === 'goofy',
+      poles: gear === 'ski' && opts.poles !== false,
+      look: normalizeLook(opts.look),
+    };
+  }
+
+  get board() {
+    return this.cfg.gear === 'board';
+  }
+
+  buildMeshes(cfg) {
+    this.cfg = cfg;
+    const look = cfg.look;
+    const o = { jacket: look.jacket, jacket2: look.jacket2, pants: look.pants, helmet: look.headColor, lens: look.lens, accent: css(look.gearColor) };
     this.outfit = o;
     const fabric = (color, rough = 0.82, kind = 'twill', rep = [4, 4], strength = 0.5) => {
       const tex = fabricNormal(kind).clone();
@@ -380,9 +487,18 @@ export class Rider {
     };
     this.M = M;
     // the body itself: one skinned figure in full kit (body.js)
-    this.figure = createBody(J, o);
+    this.figure = createBody(J, look);
     for (const m of this.figure.meshes) this.group.add(m);
     this.parts = [];
+    this.boots = [];
+    this.poles = [];
+    this.skis = [];
+    this.boardG = null;
+    this.ragdoll.board = cfg.gear === 'board';
+    if (cfg.gear === 'board') {
+      this.buildBoard(M, look);
+      return;
+    }
 
     // boots and skis follow the ski frames
     const boot = new RoundedBoxGeometry(0.125, 0.2, 0.31, 3, 0.04);
@@ -415,7 +531,7 @@ export class Rider {
       new THREE.SphereGeometry(0.019, 12, 8).scale(1, 0.6, 1),
     ]);
     const basketGeo = new THREE.CylinderGeometry(0.045, 0.03, 0.012, 16).translate(0, -1.08, 0);
-    this.poles = [0, 1].map(() => {
+    this.poles = (cfg.poles ? [0, 1] : []).map(() => {
       const g = new THREE.Group();
       const shaft = new THREE.Mesh(poleGeo, M.pole);
       const grip = new THREE.Mesh(gripGeo, M.grip);
@@ -443,13 +559,67 @@ export class Rider {
     });
   }
 
-  setOutfit(i) {
+  // the board, its bindings and soft boots: one rigid group placed between the feet
+  buildBoard(M, look) {
+    const toe = this.cfg.goofy ? 1 : -1; // which side of the board (+X) the toes point to
+    const g = new THREE.Group();
+    const deck = new THREE.Mesh(boardGeometry(), new THREE.MeshStandardMaterial({ map: boardTexture(css(look.gearColor), '#17181c'), roughness: 0.32, metalness: 0.08 }));
+    deck.castShadow = deck.receiveShadow = true;
+    g.add(deck);
+    const plateM = new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.45, metalness: 0.2 });
+    const strapM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(look.gearColor).multiplyScalar(0.85), roughness: 0.5, clearcoat: 0.3 });
+    const bootM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(look.jacket2).lerp(new THREE.Color(0x222326), 0.55), roughness: 0.72, sheen: 0.3 });
+    const soleM = new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.9 });
+    const laceM = new THREE.MeshStandardMaterial({ color: 0xe4e1da, roughness: 0.8 });
+    // in each binding's frame: x across the board (toes toward `toe`), z along
+    const plate = new RoundedBoxGeometry(0.29, 0.022, 0.19, 2, 0.008).translate(0, 0.025, 0);
+    const disc = new THREE.CylinderGeometry(0.06, 0.06, 0.012, 24).translate(0, 0.02, 0);
+    const high = new RoundedBoxGeometry(0.035, 0.22, 0.17, 3, 0.015).translate(-toe * 0.13, 0.15, 0).rotateZ(toe * 0.18);
+    const sole = new RoundedBoxGeometry(0.31, 0.03, 0.12, 2, 0.012).translate(toe * 0.025, 0.05, 0);
+    const boot = new RoundedBoxGeometry(0.29, 0.1, 0.115, 4, 0.04).translate(toe * 0.02, 0.105, 0);
+    const shaft = new RoundedBoxGeometry(0.13, 0.2, 0.125, 4, 0.045).translate(-toe * 0.035, 0.21, 0);
+    const lace = new RoundedBoxGeometry(0.11, 0.008, 0.05, 1, 0.003);
+    const ankle = new THREE.TorusGeometry(0.075, 0.016, 8, 24, Math.PI).rotateY(Math.PI / 2).translate(-toe * 0.02, 0.16, 0);
+    const toeStrap = new THREE.TorusGeometry(0.06, 0.013, 8, 20, Math.PI).rotateY(Math.PI / 2).translate(toe * 0.1, 0.09, 0);
+    this.bindings = [];
+    for (const side of [1, -1]) {
+      const b = new THREE.Group();
+      for (const [geo, mat] of [[plate, plateM], [disc, plateM], [high, plateM], [sole, soleM], [boot, bootM], [shaft, bootM], [ankle, strapM], [toeStrap, strapM]]) {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = true;
+        b.add(m);
+      }
+      for (let k = 0; k < 4; k++) {
+        const l = new THREE.Mesh(lace, laceM);
+        l.position.set(toe * (0.03 + k * 0.03) , 0.16 - k * 0.012, 0);
+        l.rotation.z = toe * -0.5;
+        b.add(l);
+      }
+      // duck stance: front foot +15, back foot -15 degrees
+      b.position.set(0, 0.0, side * 0.26);
+      b.rotation.y = side * 0.26;
+      g.add(b);
+      this.bindings.push(b);
+    }
+    g.matrixAutoUpdate = false;
+    this.group.add(g);
+    this.boardG = g;
+    void M;
+  }
+
+  // rebuild for new gear, stance, poles or look
+  setConfig(opts) {
     for (const m of this.figure.meshes) this.group.remove(m);
     this.figure.dispose();
     for (const b of this.boots) this.group.remove(b);
     for (const s of this.skis) this.group.remove(s);
     for (const p of this.poles) this.group.remove(p);
-    this.buildMeshes(i);
+    if (this.boardG) this.group.remove(this.boardG);
+    this.buildMeshes(Rider.config(opts));
+  }
+
+  setOutfit(i) {
+    this.setConfig({ ...this.cfg, stance: this.cfg.goofy ? 'goofy' : 'regular', look: lookFromOutfit(i) });
   }
 
   // --- animation ------------------------------------------------------------------
@@ -504,7 +674,8 @@ export class Rider {
       this.placeParts();
       this.updateWind(dt, time);
       this.placePoles(null);
-      this.placeLooseSkis();
+      if (this.board) this.placeBoard(false);
+      else this.placeLooseSkis();
       return;
     }
     if (this.mode === 'ragdoll') {
@@ -575,7 +746,7 @@ export class Rider {
     S.headP = lerp(S.headP, hp, k(8));
     S.prep = lerp(S.prep, prep, k(10));
     // pole plants at the start of each turn on the groomer
-    if (sk.mode === 'ground' && sk.speed > 6 && sk.brake < 0.3 && sk.tuck < 0.4) {
+    if (this.poles.length && sk.mode === 'ground' && sk.speed > 6 && sk.brake < 0.3 && sk.tuck < 0.4) {
       const e = sign(sk.edge * 1.0) * (Math.abs(sk.edge) > 0.12 ? 1 : 0);
       if (e !== 0 && e !== S.lastEdge) {
         // the inside hand plants (a positive edge turns to the rider's right)
@@ -586,7 +757,7 @@ export class Rider {
     }
     S.plantL = Math.max(0, S.plantL - dt * 3);
     S.plantR = Math.max(0, S.plantR - dt * 3);
-    S.press = lerp(S.press, sk.mode === 'ground' || sk.mode === 'air' ? sk.press || 0 : 0, k(10));
+    S.press = lerp(S.press, sk.mode === 'ground' || sk.mode === 'air' ? sk.press || 0 : rail ? sk.rail.press || 0 : 0, k(10));
     // standing nearly still: taller, breathing
     S.idle = lerp(S.idle, sk.mode === 'ground' && sk.speed < 2.5 ? 1 : 0, k(2));
 
@@ -621,29 +792,50 @@ export class Rider {
     const qAlign = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), up);
     const qYaw = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.PI - yaw + brakeYaw);
     // bank into the turn about the forward axis
-    const bank = air ? 0 : -S.lean * 0.42 * (sk.sw ? -1 : 1);
+    const bank = air ? 0 : -S.lean * (this.board ? 0.5 : 0.42) * (sk.sw ? -1 : 1);
     const qBank = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), rail ? -S.bal * 0.35 : bank);
-    const qFlip = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -S.flip);
-    const qTilt = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), S.tilt);
+    let qFlip;
+    let qTilt;
+    if (this.board) {
+      // a snowboarder flips heels over head: about the board's length, the
+      // direction depending on which way the rider faces
+      const faces = (this.cfg.goofy ? -1 : 1) * ((air ? a.sw0 : sk.sw) ? -1 : 1);
+      qFlip = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -faces * S.flip);
+      qTilt = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), S.tilt);
+    } else {
+      qFlip = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -S.flip);
+      qTilt = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), S.tilt);
+    }
     const q = qAlign.multiply(qYaw).multiply(qBank).multiply(qTilt).multiply(qFlip);
     // rotate around the centre of mass in the air
     const com = air ? 0.85 : 0;
     const M = this.body;
     M.makeRotationFromQuaternion(q);
     const pivot = T.v2.set(0, com, 0).applyQuaternion(q);
-    M.setPosition(sk.pos.x - pivot.x + up.x * com, sk.pos.y - pivot.y + up.y * com + (rail ? 0.0 : 0), sk.pos.z - pivot.z + up.z * com);
+    // a butter pivots on the pressed end, not the feet
+    let bx = 0;
+    let bz = 0;
+    if (sk.mode === 'ground' && sk.butter) {
+      const cz = (sk.press >= 0 ? 1 : -1) * (this.board ? 0.62 : 0.72);
+      const y0 = yaw - sk.butter;
+      bx = cz * (Math.sin(y0) - Math.sin(yaw));
+      bz = -cz * (Math.cos(y0) - Math.cos(yaw));
+    }
+    M.setPosition(sk.pos.x - pivot.x + up.x * com + bx, sk.pos.y - pivot.y + up.y * com, sk.pos.z - pivot.z + up.z * com + bz);
     this.bodyQuat = q;
 
     for (let i = 0; i < NJ; i++) this.world[i].copy(this.local[i]).applyMatrix4(M);
     this.placeParts();
     this.updateWind(dt, time);
     this.placePoles(q);
-    this.placeSkis();
+    if (this.board) this.placeBoard(true);
+    else this.placeSkis();
   }
 
   // each pole hangs from its hand: in the body frame it trails down and back,
   // in a crash it swings from the strap and never sinks into the snow
   placePoles(q) {
+    if (!this.poles.length) return;
     const W = this.world;
     const S = this.s;
     for (let i = 0; i < 2; i++) {
@@ -680,51 +872,122 @@ export class Rider {
     const S = this.s;
     const L = this.local;
     const air = S.air;
-    // feet and skis
-    const stance = 0.135;
-    let lift = air * (0.1 + S.tuckAir * 0.32);
+    const board = this.board;
+    // on a board the pose is solved facing the toe edge with the board along
+    // the rider's left-right axis; n is the nose side (+X is the rider's left)
+    const n = this.cfg.goofy ? -1 : 1;
     const g = S.grab;
     const ga = S.grabAmt;
-    let fz = 0;
-    let feetSpread = stance;
-    // grab tweaks of the legs
-    if (g === 3) {
-      // Japan: knees forward, skis pulled up behind
-      lift += ga * 0.18;
-      fz -= ga * 0.2;
-    } else if (g === 2) {
-      // Tail: legs pushed forward so the tails come within reach
-      fz += ga * 0.18;
-      lift += ga * 0.08;
-    } else if (g === 4) {
-      lift += ga * 0.2;
-      feetSpread += ga * 0.04;
-    } else if (g >= 0) {
-      lift += ga * 0.14;
-    }
-    // presses: sitting back on the tails or forward over the noses; the
-    // skis pivot on the end that stays on the snow, so the feet rise
+    // a held grab gets tweaked: pulled further out of line
+    const tw = 1 + sstep(0.25, 0.9, S.grabHeld) * 0.7;
+    let lift = air * (0.1 + S.tuckAir * 0.32);
+    let pressUp = 0;
     const pr = S.press;
-    const prA = Math.abs(pr) * 0.32;
-    const pressUp = Math.sin(prA) * 0.86;
-    lift += pressUp;
-    fz += pr * (1 - Math.cos(prA)) * 0.86;
-    L[J.ftL].set(feetSpread, 0.11 + lift, fz);
-    L[J.ftR].set(-feetSpread, 0.11 + lift, fz);
-    // rail: feet stay close together
-    if (S.rail > 0) {
-      L[J.ftL].x = lerp(L[J.ftL].x, 0.11, S.rail);
-      L[J.ftR].x = lerp(L[J.ftR].x, -0.11, S.rail);
+
+    if (!board) {
+      // feet and skis
+      let fz = 0;
+      let feetSpread = 0.135;
+      let liftL = 0;
+      let liftR = 0;
+      // grab tweaks of the legs
+      if (g === 3 || g === 9) {
+        // Japan: knees forward, skis pulled up behind; Lui Kang kicks one leg out
+        lift += ga * 0.18;
+        fz -= ga * 0.2;
+        if (g === 9) {
+          liftR -= ga * 0.22;
+          liftL += ga * 0.06;
+        }
+      } else if (g === 2 || g === 6) {
+        // Tail and Blunt: legs pushed forward so the tails come within reach
+        fz += ga * (g === 6 ? 0.26 : 0.18);
+        lift += ga * (g === 6 ? 0.16 : 0.08);
+      } else if (g === 8) {
+        // Nose: knees to the chest so the tips are in reach
+        lift += ga * 0.28;
+        fz += ga * 0.05;
+      } else if (g === 4 || g === 5) {
+        lift += ga * 0.2;
+        feetSpread += ga * 0.04;
+      } else if (g >= 0) {
+        lift += ga * 0.14;
+      }
+      // presses: sitting back on the tails or forward over the noses; the
+      // skis pivot on the end that stays on the snow, so the feet rise
+      const prA = Math.abs(pr) * 0.32;
+      pressUp = Math.sin(prA) * 0.86;
+      lift += pressUp;
+      fz += pr * (1 - Math.cos(prA)) * 0.86;
+      L[J.ftL].set(feetSpread, 0.11 + lift + liftL, fz);
+      L[J.ftR].set(-feetSpread, 0.11 + lift + liftR, fz);
+      // rail: feet stay close together
+      if (S.rail > 0) {
+        L[J.ftL].x = lerp(L[J.ftL].x, 0.11, S.rail);
+        L[J.ftR].x = lerp(L[J.ftR].x, -0.11, S.rail);
+      }
+    } else {
+      // board: feet on the binding discs; a press pivots the board on one end
+      const half = 0.26;
+      const a2 = Math.abs(pr) * 0.3;
+      const pivot = BOARD_L * 0.46;
+      // height of a point x along the board (x * n toward the nose)
+      const hAt = (x) => (pr ? (pivot - Math.sign(pr) * n * x) * Math.sin(a2) : 0);
+      let fF = { y: 0, z: 0 }; // front foot offsets
+      let fB = { y: 0, z: 0 }; // back foot
+      if (g === 4) {
+        // Method: the board is pulled up behind the rider
+        lift += ga * 0.2;
+        fF.z -= ga * 0.22 * tw;
+        fB.z -= ga * 0.22 * tw;
+        fF.y += ga * 0.12 * tw;
+      } else if (g === 9) {
+        // Japan: front knee tucked, nose pulled down behind
+        lift += ga * 0.16;
+        fF.y += ga * 0.12;
+        fF.z -= ga * 0.12 * tw;
+      } else if (g === 5 || g === 6) {
+        lift += ga * 0.2;
+        fF.z -= ga * 0.08;
+        fB.z -= ga * 0.08;
+      } else if (g === 3) {
+        // Nose: front leg tucked, back leg extended (a nose bone with tweak)
+        lift += ga * 0.18;
+        fF.y += ga * 0.12;
+        fB.y -= ga * 0.08 * tw;
+      } else if (g === 2 || g === 8) {
+        lift += ga * 0.18;
+        fB.y += ga * 0.12;
+        fF.y -= ga * 0.06 * tw;
+      } else if (g === 7) {
+        // Crail: back knee drives forward, nose comes up to the hand
+        lift += ga * 0.2;
+        fB.y += ga * 0.1;
+        fF.z += ga * 0.06;
+      } else if (g >= 0) {
+        lift += ga * 0.2;
+      }
+      // any grab pulls the board up toward the hands
+      lift += ga * 0.2;
+      pressUp = Math.min(hAt(half), hAt(-half));
+      lift += pressUp * 0.2;
+      const front = n > 0 ? J.ftL : J.ftR;
+      const back = n > 0 ? J.ftR : J.ftL;
+      L[front].set(n * half, 0.11 + lift + hAt(n * half) + fF.y, fF.z);
+      L[back].set(-n * half, 0.11 + lift + hAt(-n * half) + fB.y, fB.z);
     }
 
     // pelvis height from the crouch
-    const c = clamp(S.crouch + S.landX - S.pop * 0.3 + S.prep * 0.12 - S.idle * 0.18 + S.railHop * 0.1 + Math.abs(S.press) * 0.12, 0, 1.15);
+    const c = clamp(S.crouch + (board ? 0.1 : 0) + S.landX - S.pop * 0.3 + S.prep * 0.12 - S.idle * 0.18 + S.railHop * 0.1 + Math.abs(S.press) * 0.12, 0, 1.15);
     const legLen = LEN.thigh + LEN.shin;
-    const hipH = 0.11 + legLen * (0.97 - c * 0.34 - S.tuck * 0.12) + pressUp * 0.8;
+    const footY = (L[J.ftL].y + L[J.ftR].y) * 0.5;
+    const hipH = board
+      ? 0.11 + Math.sqrt(Math.max(0.2, (legLen * (0.96 - c * 0.3)) ** 2 - 0.15 * 0.15)) + Math.max(0, footY - 0.11 - lift) * 0.8
+      : 0.11 + legLen * (0.97 - c * 0.34 - S.tuck * 0.12) + pressUp * 0.8;
     // hips shift back over the tails in a tail press, forward in a nose press
-    const pz = -0.05 - c * 0.08 - S.tuck * 0.04 + S.press * 0.16;
-    // lateral angulation: hips move inside the turn
-    const px = -S.lean * 0.06;
+    const pz = board ? -0.03 - c * 0.06 : -0.05 - c * 0.08 - S.tuck * 0.04 + S.press * 0.16;
+    // lateral angulation: hips move inside the turn; on a board, toward the nose in a nose press
+    const px = board ? S.press * n * 0.1 : -S.lean * 0.06;
     L[J.pelvis].set(px, hipH, pz);
     L[J.hipL].set(px + 0.1, hipH - 0.03, pz);
     L[J.hipR].set(px - 0.1, hipH - 0.03, pz);
@@ -733,37 +996,58 @@ export class Rider {
     // counter-leans against the bank to stay over the edges
     const flail = S.flail * S.flail;
     const breathe = Math.sin(time * 2.1) * 0.015 * (0.3 + S.idle);
-    const fwd = 0.22 + c * 0.5 + S.tuck * 0.55 + air * S.tuckAir * 0.35 + ga * 0.25 - S.pop * 0.18 + S.press * 0.35 + breathe + Math.sin(S.flailT * 7) * 0.12 * flail;
-    const side = S.lean * 0.25 - S.bal * 0.3 + Math.sin(S.flailT * 9.5) * 0.22 * flail;
+    const fwd = (board ? 0.08 : 0.22) + c * (board ? 0.36 : 0.5) + S.tuck * 0.55 + air * S.tuckAir * 0.35 + ga * (board ? 0.45 : 0.25) - S.pop * 0.18 + (board ? 0 : S.press * 0.35) + breathe + Math.sin(S.flailT * 7) * 0.12 * flail;
+    const side = (board ? -S.press * n * 0.3 : S.lean * 0.25) - S.bal * 0.3 + Math.sin(S.flailT * 9.5) * 0.22 * flail;
     const spine = new THREE.Vector3(Math.sin(side) * Math.cos(fwd), Math.cos(fwd) * Math.cos(side), Math.sin(fwd));
     L[J.chest].copy(L[J.pelvis]).addScaledVector(spine, 0.36);
     L[J.neck].copy(L[J.chest]).addScaledVector(spine, 0.14);
     // head stays more upright, eyes ahead
-    const headDir = new THREE.Vector3(spine.x * 0.4, 1, spine.z * 0.35 + S.headP).normalize();
+    const headDir = new THREE.Vector3(spine.x * 0.4 + (board ? n * 0.18 : 0), 1, spine.z * 0.35 + S.headP).normalize();
     L[J.head].copy(L[J.neck]).addScaledVector(headDir, 0.14);
 
     // shoulder line
     const right = new THREE.Vector3(1, 0, 0).sub(spine.clone().multiplyScalar(spine.x)).normalize();
     L[J.shL].copy(L[J.chest]).addScaledVector(right, 0.2).addScaledVector(spine, 0.02);
     L[J.shR].copy(L[J.chest]).addScaledVector(right, -0.2).addScaledVector(spine, 0.02);
-    // upper-body twist about the spine, kept small while a hand is on a ski
-    const twist = S.twist * (1 - ga * 0.6);
+    // upper-body twist about the spine, kept small while a hand is on a ski;
+    // a snowboarder's shoulders open toward the nose
+    const twist = S.twist * (1 - ga * 0.6) + (board ? n * 0.45 * (1 - S.rail * 0.5) * (1 - ga * 0.5) : 0);
     const qTw = new THREE.Quaternion().setFromAxisAngle(spine, twist);
     for (const j of [J.chest, J.neck, J.head, J.shL, J.shR]) L[j].sub(L[J.pelvis]).applyQuaternion(qTw).add(L[J.pelvis]);
 
-    // knees
+    // knees: forward over the skis, or toward the toe edge and each other on a board
     const tL = L[J.ftL].clone();
     const tR = L[J.ftR].clone();
-    ik(L[J.hipL], tL, LEN.thigh, LEN.shin, V(0.15, 0, 1), L[J.knL]);
-    ik(L[J.hipR], tR, LEN.thigh, LEN.shin, V(-0.15, 0, 1), L[J.knR]);
+    ik(L[J.hipL], tL, LEN.thigh, LEN.shin, board ? V(-0.3, 0, 1) : V(0.15, 0, 1), L[J.knL]);
+    ik(L[J.hipR], tR, LEN.thigh, LEN.shin, board ? V(0.3, 0, 1) : V(-0.15, 0, 1), L[J.knR]);
     L[J.ftL].copy(tL);
     L[J.ftR].copy(tR);
 
     // hands
     const sway = Math.sin(time * 1.7) * 0.02;
     const ride = 1 - Math.max(air, S.rail);
-    const hl = V(0.33, hipH + 0.06 + c * 0.05 - S.lean * 0.08 + sway, 0.36 + c * 0.1);
-    const hr = V(-0.33, hipH + 0.06 + c * 0.05 + S.lean * 0.08 - sway, 0.36 + c * 0.1);
+    let hl;
+    let hr;
+    if (board) {
+      // leading arm out over the nose, trailing hand relaxed by the back hip
+      const lead = V(n * 0.44, hipH + 0.14 + sway, 0.2);
+      const trail = V(-n * 0.3, hipH - 0.02 - sway, 0.16);
+      hl = n > 0 ? lead : trail;
+      hr = n > 0 ? trail : lead;
+      // carving: hands drop toward the inside edge
+      hl.z -= S.lean * 0.1;
+      hr.z -= S.lean * 0.1;
+    } else {
+      hl = V(0.33, hipH + 0.06 + c * 0.05 - S.lean * 0.08 + sway, 0.36 + c * 0.1);
+      hr = V(-0.33, hipH + 0.06 + c * 0.05 + S.lean * 0.08 - sway, 0.36 + c * 0.1);
+      // without poles the hands ride a little wider and lower
+      if (!this.poles.length) {
+        hl.x += 0.06;
+        hr.x -= 0.06;
+        hl.z -= 0.06;
+        hr.z -= 0.06;
+      }
+    }
     // tuck: hands together in front of the chin
     hl.lerp(V(0.12, hipH + 0.12, 0.5), S.tuck * ride);
     hr.lerp(V(-0.12, hipH + 0.12, 0.5), S.tuck * ride);
@@ -789,11 +1073,16 @@ export class Rider {
     // reaching forward for the landing
     hl.lerp(V(0.34, hipH + 0.22, 0.48), S.prep * 0.7 * (1 - ga));
     hr.lerp(V(-0.34, hipH + 0.22, 0.48), S.prep * 0.7 * (1 - ga));
-    // presses: arms out for balance, forward over a nose press
+    // presses and butters: arms out for balance, forward over a nose press
     if (Math.abs(S.press) > 0.02) {
       const pa = Math.abs(S.press);
-      hl.lerp(V(0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
-      hr.lerp(V(-0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
+      if (board) {
+        hl.lerp(V(0.55, hipH + 0.25 + S.press * n * 0.1, 0.15), pa * 0.8);
+        hr.lerp(V(-0.55, hipH + 0.25 - S.press * n * 0.1, 0.15), pa * 0.8);
+      } else {
+        hl.lerp(V(0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
+        hr.lerp(V(-0.5, hipH + 0.3, 0.2 + S.press * 0.25), pa * 0.8);
+      }
     }
     // pole plants: the hand flicks forward and down
     hl.add(V(0, -0.1, 0.22).multiplyScalar(Math.sin(S.plantL * Math.PI)));
@@ -807,20 +1096,55 @@ export class Rider {
       hl.add(V(0.12, Math.sin(t) * 0.42 + 0.25, Math.cos(t) * 0.3).multiplyScalar(flail));
       hr.add(V(-0.12, Math.sin(t + 2.4) * 0.42 + 0.25, Math.cos(t + 2.4) * 0.3).multiplyScalar(flail));
     }
-    // grabs: hand to a point on a ski
+    // grabs: hands to points on the skis or the board
     if (g >= 0 && ga > 0.01) {
-      const skiL = L[J.ftL];
-      const skiR = L[J.ftR];
-      const at = (foot, dx, dz) => V(foot.x + dx, foot.y - 0.02, foot.z + dz);
       let tl = null;
       let tr = null;
-      if (g === 0) tl = at(skiR, -0.02, 0.2); // Mute: left hand to the right ski
-      else if (g === 1) tr = at(skiR, -0.07, 0.04); // Safety: right hand, right ski
-      else if (g === 2) tr = at(skiR, -0.03, -0.62); // Tail
-      else if (g === 3) tl = at(skiL, 0.02, 0.3); // Japan
-      else if (g === 4) {
-        tl = at(skiL, 0.02, 0.18);
-        tr = at(skiR, -0.02, 0.18);
+      if (board) {
+        const fy = (L[J.ftL].y + L[J.ftR].y) * 0.5 - 0.07;
+        const fz = (L[J.ftL].z + L[J.ftR].z) * 0.5;
+        // a point on the board: along (toward the nose), edge +1 toe / -1 heel
+        const at = (along, edge) => {
+          const t = clamp(along / 0.52 + 0.5, -0.9, 1.9);
+          const front = n > 0 ? L[J.ftL] : L[J.ftR];
+          const back = n > 0 ? L[J.ftR] : L[J.ftL];
+          return V(lerp(back.x, front.x, t), lerp(back.y, front.y, t) - 0.07, fz + edge * 0.15);
+        };
+        void fy;
+        // front hand is the one on the nose side
+        const F = (v) => (n > 0 ? (tl = v) : (tr = v));
+        const R = (v) => (n > 0 ? (tr = v) : (tl = v));
+        if (g === 0) R(at(-0.04, 1)); // Indy
+        else if (g === 1) F(at(0.06, -1)); // Melon
+        else if (g === 2) R(at(-0.72, 0)); // Tail
+        else if (g === 3) F(at(0.72, 0)); // Nose
+        else if (g === 4) F(at(0.1, -1)); // Method
+        else if (g === 5) R(at(-0.1, -1)); // Stalefish
+        else if (g === 6) R(at(0.02, -1)); // Roast Beef
+        else if (g === 7) R(at(0.42, 1)); // Crail
+        else if (g === 8) F(at(-0.6, 1)); // Seatbelt
+        else if (g === 9) F(at(0.22, 1)); // Japan
+        else if (g === 10) F(at(0.0, 1)); // Mute
+      } else {
+        const skiL = L[J.ftL];
+        const skiR = L[J.ftR];
+        const at = (foot, dx, dz) => V(foot.x + dx, foot.y - 0.02, foot.z + dz);
+        if (g === 0) tl = at(skiR, -0.02, 0.2); // Mute: left hand to the right ski
+        else if (g === 1) tr = at(skiR, -0.07, 0.04); // Safety: right hand, right ski
+        else if (g === 2) tr = at(skiR, -0.03, -0.62); // Tail
+        else if (g === 3) tl = at(skiL, 0.02, 0.3); // Japan
+        else if (g === 4) {
+          tl = at(skiL, 0.02, 0.18);
+          tr = at(skiR, -0.02, 0.18);
+        } else if (g === 5) {
+          // Octograb: both hands, each to the opposite ski
+          tl = at(skiR, 0.0, 0.22);
+          tr = at(skiL, 0.0, 0.22);
+        } else if (g === 6) tr = at(skiR, -0.03, -0.42); // Blunt: up the tail
+        else if (g === 7) tl = at(skiR, -0.02, -0.5); // Seatbelt: across to the tail
+        else if (g === 8) tr = at(skiR, -0.02, 0.68); // Nose
+        else if (g === 9) tl = at(skiL, 0.02, 0.3); // Lui Kang
+        else if (g === 10) tr = at(skiL, 0.03, -0.12); // Critical: across, behind the boot
       }
       if (tl) hl.lerp(tl, ga);
       if (tr) hr.lerp(tr, ga);
@@ -841,12 +1165,19 @@ export class Rider {
     ik(L[J.shL], L[J.haL], LEN.upper, LEN.fore, V(0.6, -0.5, -0.6), L[J.elL]);
     ik(L[J.shR], L[J.haR], LEN.upper, LEN.fore, V(-0.6, -0.5, -0.6), L[J.elR]);
 
+    if (board) {
+      // turn the whole rider sideways on the board: their left goes to the
+      // nose for a regular stance, their right for goofy
+      const qS = this.tmp.q.setFromAxisAngle(V(0, 1, 0), -n * Math.PI / 2);
+      for (let i = 0; i < NJ; i++) L[i].applyQuaternion(qS);
+      this.skiPose = null;
+      return;
+    }
+
     // ski orientation in the local frame
-    // a held grab gets tweaked: the skis are pulled further out of line
-    const tw = 1 + sstep(0.25, 0.9, S.grabHeld) * 0.7;
-    const pitch = (g === 3 ? -0.45 * ga : g === 2 ? 0.35 * ga : g === 0 ? -0.12 * ga : 0) * tw + S.press * 0.32;
-    const roll = (g === 3 ? 0.5 * ga : g === 1 ? -0.2 * ga : 0) * tw;
-    const cross = (g === 3 ? 0.35 * ga : g === 0 ? 0.12 * ga : g === 1 ? 0.1 * ga : 0) * tw;
+    const pitch = ({ 3: -0.45, 9: -0.45, 2: 0.35, 6: 0.5, 0: -0.12, 7: 0.2, 8: -0.3 }[g] || 0) * ga * tw + S.press * 0.32;
+    const roll = ({ 3: 0.5, 9: 0.5, 1: -0.2, 10: -0.3 }[g] || 0) * ga * tw;
+    const cross = ({ 3: 0.35, 9: 0.2, 0: 0.12, 1: 0.1, 5: 0.5, 10: 0.25 }[g] || 0) * ga * tw;
     this.skiPose = { pitch, roll, cross };
   }
 
@@ -894,6 +1225,39 @@ export class Rider {
     void S;
   }
 
+  // the board sits under both feet, so it follows grabs, presses and the ragdoll
+  placeBoard(anim) {
+    const W = this.world;
+    const n = this.cfg.goofy ? -1 : 1;
+    const front = W[n > 0 ? J.ftL : J.ftR];
+    const back = W[n > 0 ? J.ftR : J.ftL];
+    const T = this.tmp;
+    const z = T.v.subVectors(front, back).normalize();
+    let up;
+    if (anim) up = T.v2.set(0, 1, 0).applyQuaternion(this.bodyQuat);
+    else {
+      up = T.v2.addVectors(W[J.knL], W[J.knR]).sub(front).sub(back).normalize();
+    }
+    const x = T.v3.crossVectors(up, z).normalize();
+    const y = new THREE.Vector3().crossVectors(z, x);
+    const m = this.boardG.matrix;
+    m.makeBasis(x, y, z);
+    m.setPosition(
+      (front.x + back.x) * 0.5 - y.x * 0.112,
+      (front.y + back.y) * 0.5 - y.y * 0.112,
+      (front.z + back.z) * 0.5 - y.z * 0.112
+    );
+    this.boardG.matrixWorldNeedsUpdate = true;
+    this.skiWorld[0].copy(m);
+    this.skiWorld[1].copy(m);
+    // the two edges stand in for the ski tracks
+    const h = BOARD_L * 0.46;
+    this.skiTips[0].set(0.1, 0, h).applyMatrix4(m);
+    this.skiTips[1].set(0.1, 0, -h).applyMatrix4(m);
+    this.skiTips[2].set(-0.1, 0, h).applyMatrix4(m);
+    this.skiTips[3].set(-0.1, 0, -h).applyMatrix4(m);
+  }
+
   startRagdoll(sk, dt) {
     this.mode = 'ragdoll';
     const c = sk.crash;
@@ -912,8 +1276,9 @@ export class Rider {
     });
     this.ragdoll.start(this.world, prev, dt, new THREE.Vector3(R() * 0.8, 0.8, R() * 0.8));
     this.ragdoll.skis = [];
-    // skis release: they keep the rider's speed and tumble on their own
-    for (let i = 0; i < 2; i++) {
+    // skis release: they keep the rider's speed and tumble on their own (a
+    // board stays strapped on)
+    for (let i = 0; i < (this.board ? 0 : 2); i++) {
       const a = this.skiTips[i * 2].clone();
       const b = this.skiTips[i * 2 + 1].clone();
       const vel = v.clone().multiplyScalar(0.9).add(new THREE.Vector3(R() * 3, 1 + Math.random() * 2, R() * 3));

@@ -5,8 +5,7 @@
 // in the accent colour and dark glass panels that sit over the 3D scene.
 
 import { COURSES, Course, RATINGS } from './course.js';
-import { OUTFITS } from './rider.js';
-import { GRABS } from './skier.js';
+import { grabName, GRAB_NAMES, PALETTE, LENSES, JACKET_STYLES, PANTS_FITS, HEADWEAR, PRESETS, normalizeLook } from './gear.js';
 import { SKIES, WEATHER } from './env.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -273,6 +272,7 @@ export class UI {
           <div class="courses"></div>
           <div class="t-foot">
             <button class="btn ghost" data-a="settings">${prompt('Esc', 'start')}<span>Settings</span></button>
+            <button class="btn ghost" data-a="locker">${prompt('E', 'y')}<span>Locker</span></button>
             <button class="btn ghost" data-a="controls">${prompt('R', 'select')}<span>Controls</span></button>
             ${DESKTOP ? '<button class="btn ghost" data-a="exit"><span>Quit game</span></button>' : ''}
           </div>
@@ -369,6 +369,7 @@ export class UI {
     if (n.confirm) this.titleOn.ride();
     else if (n.pause) this.titleOn.settings();
     else if (n.restart) this.titleOn.controls();
+    else if (n.locker && this.titleOn.locker) this.titleOn.locker();
   }
 
   // --- panels ----------------------------------------------------------------------
@@ -391,7 +392,7 @@ export class UI {
   }
 
   // --- settings ------------------------------------------------------------------
-  settings(s, onChange, onClose) {
+  settings(s, onChange, onClose, opts = {}) {
     const el = this.panel(
       'settings',
       `
@@ -458,34 +459,19 @@ export class UI {
     seg('Quality', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'High and Ultra add contact shading');
     seg('Frame counter', 'fps', [[false, 'Off'], [true, 'On']]);
     section('Rider');
-    {
-      const r = h(`<div class="row"><div class="k">Outfit<small class="oname"></small></div><div class="swatches"></div></div>`);
-      const sw = $('.swatches', r);
-      const paint = () => {
-        sw.querySelectorAll('.swatch').forEach((b, i) => b.classList.toggle('on', i === s.outfit));
-        $('.oname', r).textContent = OUTFITS[s.outfit % OUTFITS.length].name;
+    seg('Equipment', 'gear', [['ski', 'Skis'], ['board', 'Snowboard']], 'Changes the tricks and grabs too');
+    seg('Stance', 'stance', [['regular', 'Regular'], ['goofy', 'Goofy']], 'Snowboard: which foot leads');
+    seg('Ski poles', 'poles', [[true, 'On'], [false, 'Off']], 'Skis only');
+    if (opts.locker) {
+      const r = h(`<div class="row"><div class="k">Look<small>Jacket, pants, headwear and colours</small></div><div><button class="btn ghost small"><span>Open the locker</span></button></div></div>`);
+      const go = () => {
+        this.audio.tick();
+        close();
+        opts.locker();
       };
-      OUTFITS.forEach((o, i) => {
-        const hex = '#' + o.jacket.toString(16).padStart(6, '0');
-        const hex2 = '#' + o.pants.toString(16).padStart(6, '0');
-        const hex3 = '#' + o.helmet.toString(16).padStart(6, '0');
-        const b = h(`<button class="swatch" title="${o.name}"><i style="background:linear-gradient(180deg, ${hex3} 0 22%, ${hex} 22% 62%, ${hex2} 62% 100%)"></i></button>`);
-        b.addEventListener('click', () => {
-          s.outfit = i;
-          paint();
-          onChange('outfit', i);
-          this.audio.tick();
-        });
-        sw.appendChild(b);
-      });
-      paint();
+      $('button', r).addEventListener('click', go);
       rows.appendChild(r);
-      const step = (d) => {
-        s.outfit = (s.outfit + OUTFITS.length + d) % OUTFITS.length;
-        paint();
-        onChange('outfit', s.outfit);
-      };
-      items.push({ el: r, left: () => step(-1), right: () => step(1) });
+      items.push({ el: r, activate: go });
     }
     section('Camera and controls');
     seg('Camera', 'camera', [[0.85, 'Close'], [1, 'Normal'], [1.25, 'Wide']]);
@@ -525,6 +511,7 @@ export class UI {
   }
 
   controls(onClose) {
+    const G = GRAB_NAMES[this.gear === 'board' ? 'board' : 'ski'];
     const rows = [
       ['Riding', null],
       ['Steer / spin', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
@@ -533,14 +520,23 @@ export class UI {
       ['Crouch and pop', `hold ${kb('Space')}`, `hold ${pb('a')}`],
       ['Pre-wind a spin', `${kb('Space')} + ${kb('A')}/${kb('D')}`, `${pb('a')} + ${pb('ls')}`],
       ['Balance on rails', `${kb('A')} ${kb('D')}`, `${pb('ls')} left / right`],
-      ['Tail press (on the snow)', `hold ${kb('L')}`, `hold ${pb('b')}`],
-      ['Nose press (on the snow)', `hold ${kb('I')}`, `hold ${pb('lb')}`],
-      ['Grabs', null],
-      [GRABS[0], `${kb('J')} or ${kb('Shift')}`, pb('x')],
-      [GRABS[1], kb('K'), pb('y')],
-      [GRABS[2], kb('L'), pb('b')],
-      [GRABS[3], kb('I'), `${pb('lb')} or ${pb('lt')}`],
-      [GRABS[4], kb('U'), `${pb('rb')} or ${pb('rt')}`],
+      ['Tail press (snow or rail)', `hold ${kb('L')}`, `hold ${pb('b')}`],
+      ['Nose press (snow or rail)', `hold ${kb('I')}`, `hold ${pb('lb')}`],
+      ['Butter', `press + ${kb('A')}/${kb('D')}`, `press + ${pb('ls')}`],
+      ['Ollie / nollie', `pop out of a press`, `pop out of a press`],
+      [`Grabs (${this.gear === 'board' ? 'snowboard' : 'skis'})`, null],
+      [G[0], `${kb('J')} or ${kb('Shift')}`, pb('x')],
+      [G[1], kb('K'), pb('y')],
+      [G[2], kb('L'), pb('b')],
+      [G[3], kb('I'), `${pb('lb')} or ${pb('lt')}`],
+      [G[4], kb('U'), `${pb('rb')} or ${pb('rt')}`],
+      ['Combo grabs: hold two', null],
+      [G[5], `${kb('J')} + ${kb('K')}`, `${pb('x')} + ${pb('y')}`],
+      [G[6], `${kb('K')} + ${kb('L')}`, `${pb('y')} + ${pb('b')}`],
+      [G[7], `${kb('J')} + ${kb('L')}`, `${pb('x')} + ${pb('b')}`],
+      [G[8], `${kb('L')} + ${kb('I')}`, `${pb('b')} + ${pb('lb')}`],
+      [G[9], `${kb('I')} + ${kb('U')}`, `${pb('lb')} + ${pb('rb')}`],
+      [G[10], `${kb('J')} + ${kb('U')}`, `${pb('x')} + ${pb('rb')}`],
       ['Camera and menus', null],
       ['Look around', '', pb('rs')],
       ['Change camera', kb('C'), pb('r3')],
@@ -561,7 +557,8 @@ export class UI {
           .join('')}</div>
         <div class="tips">
           <div><b>Pop</b><span><span class="k-only">Hold Space</span><span class="p-only">Hold ${pb('a')}</span> through the transition and release at the lip for more height.</span></div>
-          <div><b>Rotate</b><span>Spins and flips keep their momentum. Let go early so they settle before you land, and release any grab first.</span></div>
+          <div><b>Rotate</b><span>Spins and flips keep their momentum. Let go early so they settle before you land, and release any grab first. Hold a grab longer to tweak it.</span></div>
+          <div><b>Butter</b><span>Hold a press and steer to spin on the snow. Keep the press until it comes round, or the edge catches. Pop out of it to carry the spin into the air.</span></div>
           <div><b>Land</b><span>Skis along your direction of travel, forwards or switch. Linked tricks build a combo; a crash loses it.</span></div>
         </div>
         <div class="actions"><button class="btn primary" data-a="close"><span>Got it</span>${prompt('Esc', 'b')}</button></div>`
@@ -573,6 +570,223 @@ export class UI {
     this.prevFocus = this.focus;
     this.setFocus([{ el: b, activate: close }]);
     this.closeTop = close;
+  }
+
+  // --- locker: the rider's gear and look ---------------------------------------------
+  // s is the settings object; s.look is edited in place. onChange(key) fires
+  // after every change so the rider can be rebuilt live behind the panel.
+  locker(s, onChange, onClose) {
+    s.look = normalizeLook(s.look);
+    const TABS = [
+      ['gear', 'Gear'],
+      ['presets', 'Presets'],
+      ['jacket', 'Jacket'],
+      ['pants', 'Pants'],
+      ['head', 'Head'],
+      ['extras', 'Extras'],
+    ];
+    let tab = 'gear';
+    const el = h(`
+      <div class="overlay locker">
+        <div class="panel lk">
+          <div class="p-head"><span class="kicker">Locker</span><h2>Your rider</h2></div>
+          <div class="lk-tabs"></div>
+          <div class="rows lk-rows"></div>
+          <div class="actions">
+            <button class="btn primary" data-a="close"><span>Done</span>${prompt('Esc', 'b')}</button>
+            <button class="btn ghost" data-a="random"><span>Shuffle look</span></button>
+          </div>
+        </div>
+      </div>`);
+    this.root.appendChild(el);
+    this.views.push(el);
+    if (this.titleEl) this.titleEl.classList.add('under');
+    const tabsEl = $('.lk-tabs', el);
+    const rows = $('.lk-rows', el);
+    const hex = (v) => '#' + v.toString(16).padStart(6, '0');
+    const L = () => s.look;
+    let items = [];
+    const changed = (key) => onChange(key);
+
+    const tabsItem = {
+      el: tabsEl,
+      left: () => switchTab(-1),
+      right: () => switchTab(1),
+    };
+    TABS.forEach(([id, name]) => {
+      const b = h(`<button data-t="${id}">${name}</button>`);
+      b.addEventListener('click', () => {
+        tab = id;
+        this.audio.tick();
+        build(0);
+      });
+      tabsEl.appendChild(b);
+    });
+    const switchTab = (d) => {
+      const i = TABS.findIndex((t) => t[0] === tab);
+      tab = TABS[(i + d + TABS.length) % TABS.length][0];
+      build(0);
+    };
+
+    // a segmented choice bound to an object key
+    const seg = (label, obj, key, opts, hint = '', after) => {
+      const r = h(`<div class="row"><div class="k">${label}${hint ? `<small>${hint}</small>` : ''}</div><div><div class="seg"></div></div></div>`);
+      const sg = $('.seg', r);
+      const paint = () => sg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', opts[i][0] === obj()[key]));
+      const set = (v) => {
+        obj()[key] = v;
+        paint();
+        changed(key);
+        if (after) after();
+      };
+      opts.forEach(([v, name]) => {
+        const b = h(`<button>${name}</button>`);
+        b.addEventListener('click', () => {
+          set(v);
+          this.audio.tick();
+        });
+        sg.appendChild(b);
+      });
+      paint();
+      rows.appendChild(r);
+      const step = (d) => {
+        const i = opts.findIndex((o) => o[0] === obj()[key]);
+        const j = Math.max(0, Math.min(opts.length - 1, i + d));
+        if (j !== i) set(opts[j][0]);
+      };
+      items.push({ el: r, left: () => step(-1), right: () => step(1) });
+    };
+
+    // a colour row: a strip of swatches from a palette
+    const colours = (label, key, list = PALETTE) => {
+      const r = h(`<div class="row col"><div class="k">${label}<small class="cname"></small></div><div class="chips"></div></div>`);
+      const box = $('.chips', r);
+      const paint = () => {
+        const v = L()[key];
+        box.querySelectorAll('.chip').forEach((b, i) => b.classList.toggle('on', list[i].hex === v));
+        const c = list.find((p) => p.hex === v);
+        $('.cname', r).textContent = c ? c.name : '';
+      };
+      const set = (v) => {
+        L()[key] = v;
+        paint();
+        changed(key);
+      };
+      list.forEach((c) => {
+        const b = h(`<button class="chip${c.camo ? ' camo' : ''}" title="${c.name}" style="--c:${hex(c.hex)}"></button>`);
+        b.addEventListener('click', () => {
+          set(c.hex);
+          this.audio.tick();
+        });
+        box.appendChild(b);
+      });
+      paint();
+      rows.appendChild(r);
+      const step = (d) => {
+        let i = list.findIndex((c) => c.hex === L()[key]);
+        i = (i + d + list.length) % list.length;
+        set(list[i].hex);
+      };
+      items.push({ el: r, left: () => step(-1), right: () => step(1) });
+    };
+
+    const presets = () => {
+      const r = h(`<div class="presets"></div>`);
+      PRESETS.forEach((p) => {
+        const l = p.look;
+        const b = h(`
+          <button class="preset">
+            <i class="pv"><b style="background:${hex(l.headColor)}"></b><b style="background:${hex(l.jacket)}"></b><b style="background:${hex(l.pants)}"></b></i>
+            <span>${p.name}</span>
+          </button>`);
+        const apply = () => {
+          s.look = { ...p.look };
+          this.audio.tick();
+          changed('look');
+          paintPresets();
+        };
+        b.addEventListener('click', apply);
+        r.appendChild(b);
+        items.push({ el: b, activate: apply });
+      });
+      const paintPresets = () =>
+        r.querySelectorAll('.preset').forEach((b, i) => {
+          const l = PRESETS[i].look;
+          b.classList.toggle('on', Object.keys(l).every((k) => l[k] === L()[k]));
+        });
+      paintPresets();
+      rows.appendChild(r);
+    };
+
+    const build = (focusAt) => {
+      rows.innerHTML = '';
+      items = [tabsItem];
+      tabsEl.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+      const S = () => s;
+      if (tab === 'gear') {
+        seg('Equipment', S, 'gear', [['ski', 'Skis'], ['board', 'Snowboard']], '', () => build(1));
+        seg('Stance', S, 'stance', [['regular', 'Regular'], ['goofy', 'Goofy']], s.gear === 'board' ? 'Which foot leads' : 'Snowboard only');
+        if (s.gear !== 'board') seg('Ski poles', S, 'poles', [[true, 'On'], [false, 'Off']]);
+        colours(s.gear === 'board' ? 'Board graphic' : 'Ski graphic', 'gearColor');
+      } else if (tab === 'presets') {
+        presets();
+      } else if (tab === 'jacket') {
+        seg('Cut', L, 'jacketStyle', JACKET_STYLES, 'Shell, pullover anorak or puffer');
+        colours('Main colour', 'jacket');
+        colours('Trim colour', 'jacket2');
+        seg('Hood', L, 'hood', [[false, 'Down'], [true, 'Up']]);
+      } else if (tab === 'pants') {
+        seg('Fit', L, 'fit', PANTS_FITS, 'Super baggy stacks over the boots');
+        colours('Colour', 'pants');
+      } else if (tab === 'head') {
+        seg('Headwear', L, 'head', HEADWEAR);
+        colours(L().head === 'beanie' ? 'Beanie colour' : 'Helmet colour', 'headColor');
+        colours('Goggle lens', 'lens', LENSES);
+      } else if (tab === 'extras') {
+        colours('Gloves', 'gloves');
+        seg('Backpack', L, 'pack', [[false, 'Off'], [true, 'On']], 'Uses the trim colour');
+      }
+      this.setFocus(items, Math.min(focusAt, items.length - 1));
+    };
+
+    const close = () => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 180);
+      this.views = this.views.filter((v) => v !== el);
+      if (this.titleEl) this.titleEl.classList.remove('under');
+      this.focus = null;
+      this.closeTop = null;
+      onClose();
+    };
+    $('[data-a="close"]', el).addEventListener('click', () => {
+      this.audio.tick();
+      close();
+    });
+    $('[data-a="random"]', el).addEventListener('click', () => {
+      const pick = (a) => a[Math.floor(Math.random() * a.length)];
+      const col = () => pick(PALETTE).hex;
+      s.look = {
+        jacketStyle: pick(JACKET_STYLES)[0],
+        jacket: col(),
+        jacket2: col(),
+        pants: col(),
+        fit: pick(['baggy', 'huge', 'huge']),
+        head: pick(HEADWEAR)[0],
+        hood: Math.random() < 0.35,
+        headColor: col(),
+        lens: pick(LENSES).hex,
+        gloves: col(),
+        pack: Math.random() < 0.3,
+        gearColor: col(),
+      };
+      this.audio.tick();
+      changed('look');
+      build(this.focus ? this.focus.index : 0);
+    });
+    this.prevFocus = null;
+    this.closeTop = close;
+    build(1);
+    return close;
   }
 
   // a vertical menu of big buttons, used by pause and results
@@ -855,12 +1069,16 @@ export class UI {
       const parts = [];
       if (deg >= 90) parts.push(`${deg}`);
       if (Math.abs(fl) > 0.13) parts.push(`${fl > 0 ? 'Back' : 'Front'} ${Math.abs(fl).toFixed(1)}`);
-      if (sk.air.grab >= 0) parts.push(GRABS[sk.air.grab]);
+      if (sk.air.grab >= 0) parts.push((sk.air.tweak > 0.6 ? 'Tweaked ' : '') + grabName(this.gear, sk.air.grab));
       liveText = parts.join('  /  ');
+    } else if (sk.mode === 'ground' && Math.abs(sk.butter) > 0.5) {
+      liveText = `${sk.press > 0 ? 'Nose' : 'Tail'} Butter  ${Math.round((Math.abs(sk.butter) * 180) / Math.PI / 10) * 10}`;
     } else if (sk.mode === 'ground' && Math.abs(sk.press) > 0.6 && sk.pressDist > 0.5) {
       liveText = `${sk.press > 0 ? 'Nose' : 'Tail'} Press  ${sk.pressDist.toFixed(1)} m`;
     } else if (sk.mode === 'rail') {
-      liveText = `${sc.railLive ? ['50-50', 'Lipslide', 'Switch 50-50', 'Boardslide'][sc.railLive.stance] : ''}  ${sk.rail.dist.toFixed(1)} m`;
+      const pr = Math.abs(sk.rail.press) > 0.6 ? (sk.rail.press > 0 ? 'Nose ' : 'Tail ') : '';
+      const st = sc.railLive ? ['50-50', 'Lipslide', 'Switch 50-50', 'Boardslide'][sc.railLive.stance] : '';
+      liveText = `${pr && (sc.railLive?.stance ?? 0) % 2 === 0 ? pr + 'Press' : pr + st}  ${sk.rail.dist.toFixed(1)} m`;
     }
     this.setText('live', E.live, liveText);
     E.live.classList.toggle('on', !!liveText);

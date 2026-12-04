@@ -79,22 +79,25 @@ export class ChaseCam {
   }
 
   // slow orbit for the title screen
-  updateOrbit(dt, center, time) {
+  // close blends in the locker's showcase: a tight, slow turn around the
+  // rider, framed to the right of the panel
+  updateOrbit(dt, center, time, close = 0) {
     this.orbit += dt;
+    this.showT = (this.showT || 0) + dt * close;
     // a slow drift across the front of the rider, low and a little below,
     // framing them against the start arch and the sky
-    const a = -0.9 + Math.sin(this.orbit * 0.06) * 0.35;
-    const r = 7.5;
+    const a = -0.9 + Math.sin(this.orbit * 0.06) * 0.35 + close * (0.5 + Math.sin(this.showT * 0.22) * 1.25);
+    const r = 7.5 + (4.6 - 7.5) * close;
     const x = center.x + Math.sin(a) * r;
     const z = center.z - Math.cos(a) * r;
-    const y = this.course.H(x, z) + 1.25;
+    const y = this.course.H(x, z) + 1.25 - close * 0.15;
     this.pos.set(x, y, z);
     // aim just left of the rider so they sit in the gap between the course
-    // list and the course card
+    // list and the course card; in the showcase they sit right of the panel
     const toC = new THREE.Vector3(center.x - x, 0, center.z - z).normalize();
     const right = new THREE.Vector3(-toC.z, 0, toC.x);
-    this.look.set(center.x, center.y + 1.6, center.z).addScaledVector(right, -0.5);
-    this.fov = 46;
+    this.look.set(center.x, center.y + 1.6 - close * 0.72, center.z).addScaledVector(right, -0.5 - close * 0.3);
+    this.fov = 46 - close * 4;
     this.apply(time);
   }
 

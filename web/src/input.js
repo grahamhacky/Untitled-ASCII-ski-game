@@ -1,10 +1,13 @@
 // Keyboard and gamepad. Produces one plain input object per frame.
 
+import { grabFromButtons } from './gear.js';
+
 export class Input {
   constructor() {
     this.keys = new Set();
     this.pressed = new Set();
     this.invertFlip = false;
+    this.grabOrder = [];
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
@@ -100,12 +103,13 @@ export class Input {
     let tuck = this.down('KeyW', 'ArrowUp');
     let brake = this.down('KeyS', 'ArrowDown');
     let jump = this.down('Space');
-    let grab = -1;
-    if (this.down('KeyJ', 'ShiftLeft')) grab = 0;
-    if (this.down('KeyK')) grab = 1;
-    if (this.down('KeyL')) grab = 2;
-    if (this.down('KeyI')) grab = 3;
-    if (this.down('KeyU')) grab = 4;
+    // every grab button held this frame; two together make a combo grab
+    const held = new Set();
+    if (this.down('KeyJ', 'ShiftLeft')) held.add(0);
+    if (this.down('KeyK')) held.add(1);
+    if (this.down('KeyL')) held.add(2);
+    if (this.down('KeyI')) held.add(3);
+    if (this.down('KeyU')) held.add(4);
     let jumpPressed = this.hit('Space');
     const nav = {
       up: this.hit('ArrowUp', 'KeyW'),
@@ -117,6 +121,7 @@ export class Input {
       pause: this.hit('Escape', 'KeyP'),
       restart: this.hit('KeyR'),
       camera: this.hit('KeyC'),
+      locker: this.hit('KeyE'),
     };
 
     const p = this.pad();
@@ -148,17 +153,18 @@ export class Input {
       tuck = tuck || ly < -0.6 || b(12);
       brake = brake || ly > 0.6 || b(13);
       jump = jump || b(0);
-      if (b(2)) grab = 0; // X / Square
-      if (b(3)) grab = 1; // Y / Triangle
-      if (b(1)) grab = 2; // B / Circle
-      if (b(4) || bv(6) > 0.4) grab = 3; // LB / LT
-      if (b(5) || bv(7) > 0.4) grab = 4; // RB / RT
+      if (b(2)) held.add(0); // X / Square
+      if (b(3)) held.add(1); // Y / Triangle
+      if (b(1)) held.add(2); // B / Circle
+      if (b(4) || bv(6) > 0.4) held.add(3); // LB / LT
+      if (b(5) || bv(7) > 0.4) held.add(4); // RB / RT
       const edge = (i) => b(i) && !this.padPrev[i];
       jumpPressed = jumpPressed || edge(0);
       nav.confirm = nav.confirm || edge(0);
       nav.back = nav.back || edge(1);
       nav.pause = nav.pause || edge(9);
       nav.restart = nav.restart || edge(8);
+      nav.locker = nav.locker || edge(3);
       nav.camera = nav.camera || edge(11); // right stick click cycles the camera
       // menu navigation from the stick and d-pad
       const stickEdge = (dir, v) => {
@@ -173,6 +179,11 @@ export class Input {
       for (let i = 0; i < p.buttons.length; i++) this.padPrev[i] = b(i);
     }
     if (this.invertFlip) flip = -flip;
+    // the button held longest decides a single grab, so pressing a second
+    // button mid-grab turns it into the combination
+    for (const i of [...this.grabOrder]) if (!held.has(i)) this.grabOrder.splice(this.grabOrder.indexOf(i), 1);
+    for (const i of held) if (!this.grabOrder.includes(i)) this.grabOrder.push(i);
+    const grab = grabFromButtons(this.grabOrder);
     return { steer: Math.max(-1, Math.min(1, steer)), flip, tuck, brake, jump, jumpPressed, grab, nav };
   }
 }

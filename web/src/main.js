@@ -17,7 +17,8 @@ import { ChaseCam } from './camera.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI, pb, medalFor } from './ui.js';
-import { clamp } from './util.js';
+import { clamp, lerp } from './util.js';
+import { DEFAULT_LOOK, lookFromOutfit, normalizeLook } from './gear.js';
 import { ATMO, patchScene, FarShadow } from './world.js';
 import { resolveEnv } from './env.js';
 import { buildFloodlights } from './floodlights.js';
@@ -31,15 +32,21 @@ const QUALITY = {
 const LEVELS = ['low', 'medium', 'high', 'ultra'];
 const STORE = 'senje-freestyle-v1';
 
-const defaults = { sky: 'course', weather: 'course', quality: 'high', outfit: 0, camera: 1, invert: false, fps: false, volume: 0.8, rumble: true };
+const defaults = { sky: 'course', weather: 'course', quality: 'high', camera: 1, invert: false, fps: false, volume: 0.8, rumble: true, gear: 'ski', stance: 'regular', poles: true, look: null };
 
 function loadSave() {
+  let s = {};
   try {
-    const s = JSON.parse(localStorage.getItem(STORE) || '{}');
-    return { settings: { ...defaults, ...(s.settings || {}) }, best: s.best || {} };
+    s = JSON.parse(localStorage.getItem(STORE) || '{}');
   } catch {
-    return { settings: { ...defaults }, best: {} };
+    s = {};
   }
+  const settings = { ...defaults, ...(s.settings || {}) };
+  // older saves picked one of four outfits; carry that over as a look
+  if (!settings.look) settings.look = typeof settings.outfit === 'number' ? lookFromOutfit(settings.outfit) : { ...DEFAULT_LOOK };
+  settings.look = normalizeLook(settings.look);
+  delete settings.outfit;
+  return { settings, best: s.best || {} };
 }
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -62,6 +69,7 @@ class Game {
     this.audio = new Audio();
     this.audio.volume = this.settings.volume;
     this.ui = new UI(this.audio);
+    this.ui.gear = this.settings.gear;
     this.input.rumbleOn = this.settings.rumble;
     this.input.onDevice = (pad, style) => this.ui.setDevice(pad, style);
     this.input.onConnect = (on, name) => {
@@ -196,10 +204,11 @@ class Game {
     buildFloodlights(course, scene, env);
     const carved = buildCarved(course, tb.material, q);
     scene.add(carved);
-    this.rider = new Rider(scene, course, this.settings.outfit);
+    this.rider = new Rider(scene, course, this.riderOpts());
     this.fx = new Effects(scene, course, this.atmo, q);
     this.skier = new Skier(course);
     this.scorer = new Scorer();
+    this.applyGear(false);
     this.chase = new ChaseCam(this.camera, course);
     this.chase.distance = this.settings.camera;
     patchScene(scene);
@@ -253,6 +262,45 @@ class Game {
     this.post.motion(fx, fy, this.blurAmt);
   }
 
+  riderOpts() {
+    const s = this.settings;
+    return { gear: s.gear, stance: s.stance, poles: s.poles, look: s.look };
+  }
+
+  // skis or snowboard: physics, trick names, the HUD and the model all follow
+  applyGear(rebuild = true) {
+    const board = this.settings.gear === 'board';
+    if (this.skier) this.skier.board = board;
+    if (this.scorer) {
+      this.scorer.gear = this.settings.gear;
+      this.scorer.goofy = this.settings.stance === 'goofy';
+    }
+    this.ui.gear = this.settings.gear;
+    if (rebuild && this.rider) this.rider.setConfig(this.riderOpts());
+  }
+
+  // rebuilding the figure takes a few milliseconds, so rapid changes coalesce
+  queueRiderRebuild() {
+    clearTimeout(this.rebuildT);
+    this.rebuildT = setTimeout(() => this.applyGear(true), 70);
+  }
+
+  openLocker() {
+    if (this.state !== 'title' || this.ui.focus) return;
+    this.showcase = true;
+    this.ui.locker(
+      this.settings,
+      () => {
+        this.queueRiderRebuild();
+        this.persist();
+      },
+      () => {
+        this.showcase = false;
+        this.persist();
+      }
+    );
+  }
+
   titleCenter() {
     const p = this.skier.pos;
     return new THREE.Vector3(p.x, p.y, p.z);
@@ -281,8 +329,9 @@ class Game {
         }
         this.startRun();
       },
-      settings: () => this.openSettings(() => {}),
+      settings: () => this.openSettings(() => {}, true),
       controls: () => this.ui.controls(() => {}),
+      locker: () => this.openLocker(),
     });
   }
 
@@ -386,7 +435,7 @@ class Game {
     this.last = performance.now();
   }
 
-  openSettings(after) {
+  openSettings(after, fromTitle = false) {
     const before = this.settings.quality + '|' + this.settings.sky + '|' + this.settings.weather;
     this.ui.settings(
       this.settings,
@@ -398,7 +447,7 @@ class Game {
           if (v) this.input.rumble(0.4, 0.6, 180);
         }
         if (key === 'camera' && this.chase) this.chase.distance = v;
-        if (key === 'outfit' && this.rider) this.rider.setOutfit(v);
+        if (key === 'gear' || key === 'stance' || key === 'poles') this.queueRiderRebuild();
         this.persist();
       },
       () => {
@@ -408,7 +457,8 @@ class Game {
           return;
         }
         after();
-      }
+      },
+      fromTitle ? { locker: () => setTimeout(() => this.openLocker(), 200) } : {}
     );
   }
 
@@ -483,7 +533,8 @@ class Game {
     switch (this.state) {
       case 'title':
         this.rider.update(this.skier, inp, dt, this.time);
-        this.chase.updateOrbit(dt, this.titleCenter(), this.time);
+        this.showcaseK = lerp(this.showcaseK || 0, this.showcase ? 1 : 0, 1 - Math.exp(-4 * dt));
+        this.chase.updateOrbit(dt, this.titleCenter(), this.time, this.showcaseK);
         break;
       case 'ride':
         this.ride(inp, dt);

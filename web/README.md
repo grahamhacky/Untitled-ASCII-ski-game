@@ -80,14 +80,45 @@ nose and tail presses that pivot the skis on their tips or tails.
   lines, scoops, grain) mapped along the wall, so they never smear. The edges
   are crisp with a slight bevel, and the physics height field uses the same
   square profile. Backcountry pillows and cliffs stay natural and rounded.
-- **Rider.** A skinned figure with 13 bones driven by the IK skeleton: a
-  shell jacket with yoke, zip, pockets, hood and collar; separate sleeves;
-  baggy pants that stack over the boots, with seams, cargo pockets and knee
-  darts; gaiter, gloves, and a helmet with vents, brim, ear pads and toric
-  goggles. Cloth folds at the elbows, knees and hem.
+- **Rider.** A skinned figure with 13 bones driven by the IK skeleton, built
+  from whatever you pick in the Locker: a shell, a pullover anorak (half zip,
+  kangaroo pocket) or a quilted puffer, all cut oversized and long; pants in
+  regular, baggy or super-baggy fits that break over the boots in deep
+  stacks; hood up or down; a helmet with vents, brim and ear pads, or a ribbed
+  beanie with a folded cuff and pom; toric goggles, gaiter, gloves and an
+  optional park pack. Cloth folds at the elbows, knees and hem.
 - **Wind.** The pants and jacket react to the airflow from the rider's
   speed: the leeward side billows and the fabric ripples faster as you go
   quicker, in the air and on the snow.
+
+## Skis or snowboard
+
+Settings > Rider (or the Locker) switches between skis and a snowboard. The
+board carves a tighter radius, the rider stands sideways in a regular or
+goofy stance with soft boots in duck-angled bindings, spins are named
+frontside, backside or cab, and the grab set changes to board grabs (Indy,
+Melon, Method, Stalefish, Crail and more). Ski poles can be turned off.
+
+## Locker
+
+Press E on the course select (Y on a controller) to open the Locker: gear,
+stance and poles; six preset looks; jacket cut, main and trim colours and
+hood; pants fit and colour; helmet or beanie, colour and goggle lens; glove
+colour and backpack; and the ski or board graphic colour. The rider rebuilds
+live while the camera circles them, and Shuffle look rolls a random kit.
+
+## Tricks
+
+- **Combo grabs.** Hold two grab buttons together for six more grabs per
+  discipline (Octograb, Blunt, Seatbelt, Nose, Lui Kang and Critical on skis;
+  Stalefish, Roast Beef, Crail, Seatbelt, Japan and Mute on a board). Hold
+  any grab past 0.7 s to tweak it.
+- **Butters.** Hold a press and steer to spin on the snow around the pressed
+  end. Keep the press until it comes round to a half turn or the edge
+  catches. Pop out of a butter and the rotation carries into the air.
+- **Ollies and nollies.** Pop out of a tail or nose press for a higher pop.
+- **Rail presses and pretzels.** Hold a press on a rail or box for nose and
+  tail presses; spin off the opposite way to the spin on for a pretzel.
 
 ## Play
 
@@ -155,14 +186,16 @@ every jump and rail ahead.
 | Tuck / brake | W / S on the snow | Left stick |
 | Pop (hold, release to jump) | Space | A (Cross on PlayStation) |
 | Grabs | J or Shift, K, L, I, U | X, Y, B, LB/LT, RB/RT |
-| Tail press / nose press (on the snow) | Hold L / hold I | Hold B / hold LB |
+| Combo grabs | Two grab keys together | Two grab buttons together |
+| Tail press / nose press (snow or rail) | Hold L / hold I | Hold B / hold LB |
+| Butter | Press + A / D | Press + left stick |
 | Look around | | Right stick |
 | Change camera | C | Right stick click (R3) |
 | Pause | Esc or P | Start / Menu |
 | Back to the top | R | Back / View |
 | Fullscreen | F | |
 | Course select: browse / ride | Up, Down / Enter | D-pad or stick / A |
-| Course select: settings / controls | Esc / R | Start / Back |
+| Course select: settings / controls / locker | Esc / R / E | Start / Back / Y |
 
 Xbox, PlayStation and Switch Pro controllers are supported. On-screen prompts
 switch to the controller's own button labels as soon as you use it, and it

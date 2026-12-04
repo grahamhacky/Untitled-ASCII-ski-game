@@ -9,6 +9,7 @@ export const G = 9.81;
 const DT = 1 / 120;
 
 const SIDECUT = 15.5; // sidecut radius of a park ski (m)
+const SIDECUT_BOARD = 7.6; // a park snowboard carves much tighter
 const MAX_EDGE = 1.0; // radians of edge angle at full input
 const MU_HARD = 0.042; // groomed snow
 const MU_SOFT = 0.11; // powder
@@ -21,6 +22,9 @@ const MAX_FLIP = 6.6; // rad/s, about 380 deg/s
 
 export const GRABS = ['Mute', 'Safety', 'Tail', 'Japan', 'Truck Driver'];
 
+const BUTTER_RATE = 5.4; // rad/s of a full butter
+const TWEAK_T = 0.7; // a grab held this long is tweaked out
+
 const fwd = (yaw) => ({ x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) });
 const yawOf = (x, z) => Math.atan2(x, -z);
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -29,6 +33,7 @@ export class Skier {
   constructor(course) {
     this.course = course;
     this.events = [];
+    this.board = false; // snowboard instead of skis
     this.reset(4, 0, 9);
   }
 
@@ -60,6 +65,9 @@ export class Skier {
     this.chargeSpin = 0;
     this.press = 0; // -1 tail press .. +1 nose press
     this.pressDist = 0;
+    this.butter = 0; // body rotation on the snow while pressing (rad)
+    this.butterRate = 0;
+    this.butterPeak = 0;
     this.jumpHeld = false;
     this.air = null;
     this.rail = null;
@@ -87,7 +95,7 @@ export class Skier {
   bodyYaw() {
     if (this.mode === 'air') return this.air.bodyYaw0 + this.air.spin;
     if (this.mode === 'rail') return this.rail.bodyYaw;
-    return this.heading + (this.sw ? Math.PI : 0);
+    return this.heading + (this.sw ? Math.PI : 0) + this.butter;
   }
 
   emit(type, data = {}) {
@@ -128,11 +136,13 @@ export class Skier {
     // edge angle follows the input
     const brake = inp.brake ? 1 : 0;
     this.brake = lerp(this.brake, brake, 1 - Math.exp(-8 * dt));
-    let edgeT = turn * MAX_EDGE;
+    // while pressed onto one end the stick spins a butter instead of carving
+    const pressing = Math.abs(this.press) > 0.6;
+    let edgeT = turn * MAX_EDGE * (pressing ? 0.25 : 1);
     this.edge += clamp(edgeT - this.edge, -7 * dt, 7 * dt);
 
     const ce = Math.max(0.34, Math.abs(Math.cos(this.edge)));
-    const radius = SIDECUT * ce;
+    const radius = (this.board ? SIDECUT_BOARD : SIDECUT) * ce;
     let muE = lerp(EDGE_HARD, EDGE_SOFT, soft);
     const maxLat = muE * G * n.y;
     let omega = 0;
@@ -227,6 +237,7 @@ export class Skier {
     this.press = lerp(this.press, pressT, 1 - Math.exp(-9 * dt));
     if (Math.abs(this.press) > 0.6 && spd > 2) this.pressDist += spd * dt;
     else if (pressT === 0) this.endPress();
+    if (this.tickButter(turn, pressT, spd, dt)) return;
 
     // pop
     if (inp.jump) {
@@ -235,7 +246,9 @@ export class Skier {
       this.chargeSpin = lerp(this.chargeSpin, turn, 1 - Math.exp(-6 * dt));
     }
     if (!inp.jump && this.jumpHeld && this.groundT > 0.08) {
-      const pop = 2.3 + this.charge * 2.6;
+      // springing off a loaded tail or nose pops higher
+      const loaded = Math.abs(this.press) > 0.6 ? 0.9 : 0;
+      const pop = 2.3 + this.charge * 2.6 + loaded;
       this.vel.x += n.x * pop;
       this.vel.y += n.y * pop;
       this.vel.z += n.z * pop;
@@ -322,6 +335,15 @@ export class Skier {
   }
 
   takeoff(popped) {
+    // popping off a pressed tail is an ollie, off the nose a nollie
+    const ollie = popped && Math.abs(this.press) > 0.6 ? (this.press > 0 ? 'nollie' : 'ollie') : null;
+    // a butter carries its rotation into the air
+    const butterRate = this.butterRate;
+    const bodyYaw0 = this.heading + (this.sw ? Math.PI : 0) + this.butter;
+    const butterSpin = Math.abs(butterRate) > 1.5;
+    this.butter = 0;
+    this.butterRate = 0;
+    this.butterPeak = 0;
     // a press survives the little hops over rollers; a real air ends it
     if (popped) {
       this.endPress();
@@ -330,9 +352,13 @@ export class Skier {
     this.mode = 'air';
     this.air = {
       t: 0,
-      bodyYaw0: this.heading + (this.sw ? Math.PI : 0),
+      bodyYaw0,
       spin: 0,
-      spinRate: (popped ? this.chargeSpin * MAX_SPIN * 0.7 : this.chargeSpin * MAX_SPIN * 0.5),
+      spinRate: (popped ? this.chargeSpin * MAX_SPIN * 0.7 : this.chargeSpin * MAX_SPIN * 0.5) + butterRate * 0.9,
+      ollie,
+      butter: butterSpin,
+      tweak: 0,
+      spinOnDir: 0,
       flip: 0,
       flipRate: 0,
       grab: -1,
@@ -398,13 +424,18 @@ export class Skier {
     const g = inp.grab;
     if (g >= 0 && a.t > 0.06) {
       if (a.grab !== g) {
+        // switching straight from one grab to another keeps the first
+        if (a.grab >= 0 && a.grabT > 0.12) a.grabs.push(this.grabEntry(a));
         a.grab = g;
         a.grabT = 0;
       }
       a.grabT += dt;
       a.grabAmt = Math.min(1, a.grabAmt + dt / 0.16);
+      // hold it longer and the grab gets tweaked out
+      a.tweak = lerp(a.tweak, a.grabT > TWEAK_T * 0.6 ? 1 : 0, 1 - Math.exp(-4 * dt));
     } else {
-      if (a.grab >= 0 && a.grabT > 0.12) a.grabs.push({ type: a.grab, t: a.grabT });
+      a.tweak = lerp(a.tweak, 0, 1 - Math.exp(-8 * dt));
+      if (a.grab >= 0 && a.grabT > 0.12) a.grabs.push(this.grabEntry(a));
       if (a.grabAmt <= 0) a.grab = -1;
       a.grabAmt = Math.max(0, a.grabAmt - dt / 0.14);
       if (a.grabAmt <= 0 && a.grab >= 0 && a.grabT <= 0.12) a.grab = -1;
@@ -414,6 +445,47 @@ export class Skier {
     this.updateLean(0, dt);
     this.compress *= Math.exp(-4 * dt);
     this.integrateAir(inp, dt);
+  }
+
+  grabEntry(a) {
+    const q = { type: a.grab, t: a.grabT, tweak: a.grabT >= TWEAK_T };
+    a.grabT = 0;
+    return q;
+  }
+
+  // butters: pressed onto the nose or tail, the stick spins the body around
+  // that end. It settles on the nearest half turn; let go of the press while
+  // sideways and the downhill edge catches. Returns true if it crashed.
+  tickButter(turn, pressT, spd, dt) {
+    const pressing = Math.abs(this.press) > 0.6 && spd > 1.2;
+    if (pressing && Math.abs(turn) > 0.25) {
+      this.butterRate = lerp(this.butterRate, turn * BUTTER_RATE, 1 - Math.exp(-7 * dt));
+    } else {
+      const target = Math.round(this.butter / Math.PI) * Math.PI;
+      // without the press the skis snap round faster, or catch
+      const k = pressing ? 9 : 16;
+      this.butterRate = lerp(this.butterRate, (target - this.butter) * k, 1 - Math.exp(-12 * dt));
+    }
+    this.butter += this.butterRate * dt;
+    this.butterPeak = Math.max(this.butterPeak, Math.abs(this.butter));
+    const off = Math.abs(this.butter - Math.round(this.butter / Math.PI) * Math.PI);
+    if (!pressing && pressT === 0 && off > 0.7 && spd > 3) {
+      this.butter = 0;
+      this.butterRate = 0;
+      this.butterPeak = 0;
+      this.doCrash('butter', 'Caught an edge');
+      return true;
+    }
+    // settled on a half turn: fold it into the stance and report it
+    if (Math.abs(this.butterRate) < 0.4 && off < 0.06 && this.butterPeak > 0.4) {
+      const halves = Math.round(this.butter / Math.PI);
+      if (halves % 2) this.sw = !this.sw;
+      if (halves !== 0) this.emit('butter', { deg: Math.abs(halves) * 180, nose: this.press > 0 });
+      this.butter = 0;
+      this.butterRate = 0;
+      this.butterPeak = 0;
+    }
+    return false;
   }
 
   integrateAir(inp, dt) {
@@ -459,7 +531,7 @@ export class Skier {
     const yawErr = spd > 1.5 ? snapErr(wrapPI(body - travel), Math.PI) : 0;
     const flipErr = snapErr(a.flip, TAU);
     const stillGrab = a.grab >= 0 && a.grabAmt > 0.6;
-    if (a.grab >= 0 && a.grabT > 0.12) a.grabs.push({ type: a.grab, t: a.grabT });
+    if (a.grab >= 0 && a.grabT > 0.12) a.grabs.push(this.grabEntry(a));
 
     const yawD = yawErr / DEG;
     const flipD = flipErr / DEG;
@@ -491,6 +563,10 @@ export class Skier {
       yawErr: yawD,
       flipErr: flipD,
       tilt: a.tilt,
+      ollie: a.ollie,
+      butter: a.butter,
+      spinOnDir: a.spinOnDir,
+      board: this.board,
     };
     if (crash) {
       this.mode = 'ground';
@@ -508,6 +584,9 @@ export class Skier {
     // the skis line up with the travel on contact
     this.heading = travel;
     this.sw = sw;
+    this.butter = 0;
+    this.butterRate = 0;
+    this.butterPeak = 0;
     this.mode = 'ground';
     this.air = null;
     this.groundT = 0;
@@ -582,7 +661,12 @@ export class Skier {
       wob: Math.random() * 100,
       err,
       spinOn,
+      press: 0,
+      pressD: 0,
     };
+    this.butter = 0;
+    this.butterRate = 0;
+    this.butterPeak = 0;
     this.lastRail = ri;
     this.compress = clamp(this.compress + 0.3, 0, 1);
     this.charge = 0;
@@ -626,6 +710,13 @@ export class Skier {
     R.bal += R.balV * dt;
     this.lean = lerp(this.lean, -R.bal * 0.8, 1 - Math.exp(-10 * dt));
     this.compress *= Math.exp(-4 * dt);
+    // nose and tail presses on the bar: harder to balance, worth more
+    const pT = inp.grab === 2 ? -1 : inp.grab === 3 ? 1 : 0;
+    R.press = lerp(R.press, pT, 1 - Math.exp(-9 * dt));
+    if (Math.abs(R.press) > 0.6) {
+      R.pressD += Math.abs(R.v * dt) * sign(R.press);
+      R.balV += chatter * 0.35 * unstable * dt;
+    }
 
     if (Math.abs(R.bal) >= 1) {
       this.leaveRail(false);
@@ -659,7 +750,9 @@ export class Skier {
   leaveRail(popped) {
     const R = this.rail;
     const r = this.course.rails[R.ri];
-    this.emit('railOff', { kind: r.kind, stance: R.stance, dist: R.dist, time: R.t, spinOn: R.spinOn, bal: R.bal });
+    // a press held for most of the slide names it
+    const press = Math.abs(R.pressD) > R.dist * 0.5 ? (R.pressD > 0 ? 'nose' : 'tail') : null;
+    this.emit('railOff', { kind: r.kind, stance: R.stance, dist: R.dist, time: R.t, spinOn: R.spinOn, bal: R.bal, press, board: this.board });
     const bodyYaw = R.bodyYaw;
     this.mode = 'air';
     this.rail = null;
@@ -684,6 +777,11 @@ export class Skier {
       sw0: false,
       popped,
       tilt: 0,
+      ollie: null,
+      butter: false,
+      tweak: 0,
+      // spinning out the opposite way to the spin on is a pretzel
+      spinOnDir: Math.abs(R.spinOn) > 2.2 ? sign(R.spinOn) : 0,
     };
     this.charge = 0;
     this.chargeSpin = 0;
@@ -715,6 +813,9 @@ export class Skier {
     this.mode = 'crash';
     this.press = 0;
     this.pressDist = 0;
+    this.butter = 0;
+    this.butterRate = 0;
+    this.butterPeak = 0;
     this.crash = { kind, reason, t: 0, vel: { ...this.vel } };
     this.air = null;
     this.rail = null;
