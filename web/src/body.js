@@ -155,6 +155,7 @@ function loft(o) {
   const loose = [];
   const fold = [];
   const crease = [];
+  const col = [];
   const c = new THREE.Vector3();
   const c0 = new THREE.Vector3();
   const c1 = new THREE.Vector3();
@@ -196,6 +197,7 @@ function loft(o) {
       else fold.push(0, 0, 0, 0);
       // static folds turned inward sit in their own shadow
       crease.push(clamp01(-disp / 0.014));
+      if (o.color) col.push(...o.color(d, a, t, p));
     }
   }
   const idx = [];
@@ -217,6 +219,7 @@ function loft(o) {
   g.setAttribute('aLoose', new THREE.Float32BufferAttribute(loose, 1));
   g.setAttribute('aFold', new THREE.Float32BufferAttribute(fold, 4));
   g.setAttribute('aCrease', new THREE.Float32BufferAttribute(crease, 1));
+  if (o.color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   // make sure the outside is the front face
@@ -742,7 +745,9 @@ const CUTS = {
   shell: { w: 1.06, hem: 0.8, sl: 1.14, puff: 0 },
   anorak: { w: 1.15, hem: 0.72, sl: 1.26, puff: 0 },
   puffer: { w: 1.2, hem: 0.84, sl: 1.34, puff: 1 },
-  hoodie: { w: 1.17, hem: 0.76, sl: 1.3, puff: 0, fleece: 1 },
+  // a hooded sweatshirt: relaxed, hip length on a ribbed waistband, ribbed
+  // cuffs, cut low at the neck with the hood lying on the back
+  hoodie: { w: 1.03, hem: 0.9, sl: 1.0, puff: 0, fleece: 1, top: 1.468 },
 };
 
 export function createBody(J, look) {
@@ -797,9 +802,9 @@ export function createBody(J, look) {
         map,
         roughness: rough,
         metalness: 0,
-        sheen: fleece ? 0.85 : 0.35,
+        sheen: fleece ? 0.5 : 0.35,
         sheenRoughness: fleece ? 0.92 : 0.75,
-        sheenColor: fleece ? new THREE.Color(look.jacket).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(0.55) : new THREE.Color(0xffffff).multiplyScalar(0.25),
+        sheenColor: fleece ? new THREE.Color(look.jacket).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(0.38) : new THREE.Color(0xffffff).multiplyScalar(0.25),
         side: THREE.DoubleSide,
         ...twill(rep, fleece ? 0.55 : kind === 'ripstop' ? 0.16 : 0.35, kind),
       },
@@ -950,8 +955,48 @@ export function createBody(J, look) {
     const hemY = C.hem - F.drop * 0.5;
     // the seat of the pants at a height, so the jacket always covers it
     const seatR = (y) => table([[0.83 - F.drop, 0.05], [0.86 - F.drop, 0.16], [0.92 - F.drop * 0.5, 0.19], [1.0, 0.187], [1.1, 0.178]], y)[0] * (1 + (F.t - 1) * sstep(1.1, 0.9, y));
+    const topY = C.top || 1.555;
+    // the sweatshirt body: a ribbed band snug over the pants at the hips, the
+    // fleece bloused over it, relaxed through the chest and a crew-height
+    // opening round the neck
+    const sweatshirt = (y, a) => {
+      let [rx, rz, dz] = table(
+        [
+          [hemY, 0.196, 0.158, 0.006],
+          [hemY + 0.06, 0.2, 0.162, 0.006],
+          [hemY + 0.11, 0.218, 0.175, 0.007],
+          [1.06, 0.2, 0.162, 0.008],
+          [1.16, 0.19, 0.156, 0.012],
+          [1.26, 0.192, 0.158, 0.016],
+          [1.33, 0.19, 0.146, 0.012],
+          [1.385, 0.172, 0.128, 0.004],
+          [1.435, 0.13, 0.108, -0.002],
+          [topY, 0.071, 0.074, 0.012],
+        ],
+        y
+      );
+      rx *= C.w;
+      rz *= C.w;
+      // never tighter than the pants under it: the band just clears the seat,
+      // the bloused fleece above it a little more
+      const band = sstep(hemY + 0.075, hemY + 0.05, y);
+      const clear = 0.016 + 0.018 * (1 - band);
+      rx = Math.max(rx, seatR(y) + clear);
+      rz = Math.max(rz, seatR(y) * 0.8 + clear);
+      // fleece sags over the band in soft horizontal folds, and creases at the
+      // sides of the waist and under the arms
+      const blouse = bump(y, hemY + 0.1, 0.035) * (0.006 + 0.004 * Math.sin(a * 7 + 0.4));
+      const sag = bump(y, hemY + 0.16, 0.06) * 0.004 * Math.sin(y * 90 + Math.sin(a * 3) * 2);
+      const side = bump(y, 1.3, 0.06) * Math.pow(Math.abs(Math.sin(a)), 4) * 0.006 * Math.sin(y * 110);
+      // the band itself: tight ribs
+      const rib = band * 0.0025 * Math.sin(a * 64);
+      // a doubled, rolled edge round the neck opening
+      const collar = bump(y, topY - 0.012, 0.012) * 0.008;
+      const back = Math.max(0, -Math.cos(a)) * 0.006 * bump(y, 1.2, 0.12);
+      return [rx, rz, 0, dz, blouse + sag + side + rib + back + collar];
+    };
     const torso = loft({
-      path: [V(0, hemY, 0), V(0, 1.555, 0)],
+      path: [V(0, hemY, 0), V(0, topY, 0)],
       side: V(1, 0, 0),
       front: V(0, 0, 1),
       step: 0.01,
@@ -959,6 +1004,7 @@ export function createBody(J, look) {
       n: 2.5,
       section: (d, a, t) => {
         const y = hemY + d;
+        if (C.fleece) return sweatshirt(y, a);
         let [rx, rz, dz] = table(
           [
             [hemY, 0.25, 0.192, 0.006],
@@ -1004,8 +1050,12 @@ export function createBody(J, look) {
           [th, legW],
         ];
       },
-      loose: (d, t, a, p) => (C.puff ? 0.08 : 0.18) + (C.puff ? 0.3 : 0.75) * sstep(1.0, hemY, p.y),
-      uvV: (d, t, p) => (p.y - hemY) / (1.555 - hemY),
+      loose: (d, t, a, p) =>
+        C.fleece
+          ? // the waistband holds; the fabric just above it moves
+            0.06 + 0.3 * bump(p.y, hemY + 0.12, 0.08) + 0.1 * sstep(1.2, 1.0, p.y)
+          : (C.puff ? 0.08 : 0.18) + (C.puff ? 0.3 : 0.75) * sstep(1.0, hemY, p.y),
+      uvV: (d, t, p) => (p.y - hemY) / (topY - hemY),
       // crouching rolls the front of the jacket over the belly
       fold: (d, t, a, p) => {
         const front = Math.max(0, Math.cos(a));
@@ -1027,15 +1077,22 @@ export function createBody(J, look) {
     }
     hood.computeVertexNormals();
     hood.translate(0, 0.075, -0.125 - (C.w - 1) * 0.12);
-    if (C.fleece) hood.scale(1.25, 1.35, 1.3);
+    // a sweatshirt's hood lies flat on the upper back, just behind the neck
+    if (C.fleece) {
+      hood.scale(0.88, 0.72, 0.82);
+      hood.translate(0, -0.006, 0.03);
+    }
     if (!look.hood) add(rigid(hood, B.chest, restM), M.jacket);
     if (C.fleece && !look.hood) {
       // drawcords hanging from the neck opening
       for (const sx of [1, -1]) {
-        const cord = new THREE.CylinderGeometry(0.004, 0.004, 0.16, 6);
-        cord.translate(sx * 0.035, 0.04, 0.11);
-        const tip = new THREE.CylinderGeometry(0.006, 0.006, 0.02, 8);
-        tip.translate(sx * 0.035, -0.05, 0.11);
+        // they hang from the hood's front over the chest
+        const cord = new THREE.CylinderGeometry(0.004, 0.004, 0.17, 6);
+        cord.rotateX(-0.12);
+        cord.translate(sx * 0.04, 0.035, 0.152);
+        const tip = new THREE.CylinderGeometry(0.0065, 0.0065, 0.024, 8);
+        tip.rotateX(-0.12);
+        tip.translate(sx * 0.04, -0.058, 0.162);
         add(rigid(cord, B.chest, restM), M.gaiter);
         add(rigid(tip, B.chest, restM), M.frame);
       }
@@ -1048,7 +1105,8 @@ export function createBody(J, look) {
       const ha = sgn > 0 ? J.haL : J.haR;
       const up = sgn > 0 ? B.upL : B.upR;
       const fo = sgn > 0 ? B.foreL : B.foreR;
-      const start = V(0.12 * sgn, 1.385, 0);
+      // a sweatshirt's dropped shoulder seam starts lower and further out
+      const start = C.fleece ? V(0.13 * sgn, 1.36, 0) : V(0.12 * sgn, 1.385, 0);
       const wrist = rest[ha].clone();
       const dir = wrist.clone().sub(rest[el]).normalize();
       const end = wrist.clone().addScaledVector(dir, 0.03);
@@ -1063,6 +1121,28 @@ export function createBody(J, look) {
         radial: 28,
         n: 2,
         section: (d, a) => {
+          if (C.fleece) {
+            // sweatshirt sleeve: relaxed down the arm, the fleece stacking in
+            // soft rings above a snug ribbed cuff at the wrist
+            const [r] = table(
+              [
+                [0, 0.08],
+                [dShoulder, 0.076],
+                [dShoulder + 0.1, 0.07],
+                [dElbow, 0.064],
+                [dElbow + 0.1, 0.06],
+                [dWrist - 0.09, 0.058],
+                [dWrist - 0.055, 0.055],
+                [dWrist - 0.04, 0.05],
+                [dWrist + 0.03, 0.049],
+              ],
+              d
+            );
+            const elbowFold = bump(d, dElbow, 0.05) * 0.006 * Math.sin(a * 5 + d * 60);
+            const stack = bump(d, dWrist - 0.08, 0.035) * 0.007 * Math.sin(d * 160 + Math.sin(a * 2) * 2);
+            const rib = sstep(dWrist - 0.05, dWrist - 0.04, d) * 0.0018 * Math.sin(a * 48);
+            return [r, r * 0.95, 0, 0, elbowFold + stack + rib];
+          }
           const [r] = table(
             [
               [0, 0.094],
@@ -1099,8 +1179,163 @@ export function createBody(J, look) {
     }
   }
 
-  // neck gaiter pulled up to the goggles
+  // the head and neck: a sculpted face under the goggles (nose, lips, chin,
+  // cheekbones, a jaw that narrows to the chin), ears, and the neck running
+  // down into the collar. Skin is lit with a warm sheen at grazing angles,
+  // standing in for light scattering under the skin, and the cold puts colour
+  // in the nose, cheeks and lips.
   {
+    const gaiter = look.face === 'gaiter';
+    const skin = new THREE.Color(look.skin ?? 0xd6a07c);
+    const pore = fabricNormal('leather').clone();
+    pore.repeat.set(9, 7);
+    pore.needsUpdate = true;
+    M.skin = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.55,
+      sheen: 0.45,
+      sheenRoughness: 0.42,
+      sheenColor: new THREE.Color(0.3, 0.09, 0.06),
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.5,
+      normalMap: pore,
+      normalScale: new THREE.Vector2(0.06, 0.06),
+    });
+    const EY = 1.605; // eye line in the rest pose, the goggles' centre
+    const g = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+    const feat = gaiter ? 0 : 1;
+    const lipC = new THREE.Color(0x9a4842);
+    const coldC = new THREE.Color(0xc4554a);
+    const shadeC = skin.clone().multiplyScalar(0.8);
+    const head = loft({
+      path: [V(0, EY - 0.142, 0), V(0, EY + 0.15, 0)],
+      side: V(1, 0, 0),
+      front: V(0, 0, 1),
+      step: 0.0045,
+      radial: 72,
+      n: 2.25,
+      section: (d, a) => {
+        const e = d - 0.142;
+        // [eye-relative height, half width, front, back]
+        const [rx, zF, zB] = table(
+          [
+            [-0.142, 0.02, 0.066, 0.034],
+            [-0.13, 0.038, 0.08, 0.004],
+            [-0.108, 0.052, 0.087, -0.032],
+            [-0.08, 0.061, 0.09, -0.058],
+            [-0.045, 0.067, 0.092, -0.078],
+            [-0.015, 0.072, 0.094, -0.09],
+            [0.015, 0.075, 0.096, -0.098],
+            [0.05, 0.077, 0.094, -0.102],
+            [0.085, 0.073, 0.084, -0.098],
+            [0.115, 0.063, 0.066, -0.083],
+            [0.135, 0.045, 0.044, -0.06],
+            [0.15, 0.016, 0.014, -0.024],
+          ],
+          e
+        );
+        const aa = Math.atan2(Math.sin(a), Math.cos(a));
+        const front = Math.max(0, Math.cos(a));
+        // the nose: a narrow bridge running down to a rounded tip, then a
+        // sharp return under it to the upper lip
+        const nh = table([[-0.074, 0], [-0.066, 0.013], [-0.055, 0.029], [-0.04, 0.025], [-0.016, 0.014], [0.006, 0.007], [0.024, 0]], e)[0];
+        const nw = 0.1 + 0.075 * sstep(-0.004, -0.05, e);
+        let disp = nh * g(aa, 0, nw);
+        // nostril wings
+        for (const sd of [-1, 1]) disp += 0.007 * g(aa, sd * 0.2, 0.07) * g(e, -0.059, 0.011);
+        // lips, the line between them and the corners of the mouth
+        disp += 0.006 * g(e, -0.083, 0.007) * g(aa, 0, 0.32);
+        disp += 0.0065 * g(e, -0.098, 0.0075) * g(aa, 0, 0.28);
+        disp -= 0.004 * g(e, -0.0905, 0.0028) * g(aa, 0, 0.3);
+        for (const sd of [-1, 1]) disp -= 0.003 * g(aa, sd * 0.33, 0.06) * g(e, -0.091, 0.01);
+        // the groove above the chin, then the chin itself
+        disp -= 0.004 * g(e, -0.111, 0.006) * g(aa, 0, 0.35);
+        disp += 0.01 * g(e, -0.124, 0.013) * g(aa, 0, 0.4);
+        // cheekbones, the soft fold from the nose to the mouth, eye sockets
+        // and the brow (these last two are under the goggles)
+        for (const sd of [-1, 1]) {
+          disp += 0.007 * g(aa, sd * 0.72, 0.25) * g(e, -0.014, 0.02);
+          disp -= 0.0025 * g(aa, sd * (0.3 + (-0.055 - e) * 1.6), 0.05) * g(e, -0.075, 0.02);
+          disp -= 0.009 * g(aa, sd * 0.4, 0.17) * g(e, 0.006, 0.015);
+        }
+        disp += 0.006 * g(e, 0.032, 0.011) * g(aa, 0, 0.9);
+        return [rx, (zF - zB) / 2, 0, (zF + zB) / 2, disp * front * feat];
+      },
+      color: (d, a) => {
+        const e = d - 0.142;
+        const aa = Math.atan2(Math.sin(a), Math.cos(a));
+        const c = skin.clone();
+        if (feat) {
+          const lips = g(e, -0.091, 0.0105) * g(aa, 0, 0.29);
+          const cold = 0.2 * g(e, -0.054, 0.012) * g(aa, 0, 0.16) + 0.13 * (g(aa, 0.72, 0.3) + g(aa, -0.72, 0.3)) * g(e, -0.025, 0.022);
+          c.lerp(coldC, Math.min(0.4, cold));
+          c.lerp(lipC, Math.min(0.55, lips * 0.6));
+          // a little shadow of stubble and shading under the jaw
+          c.lerp(shadeC, 0.5 * sstep(-0.11, -0.14, e) * (1 - g(aa, 0, 0.5)));
+        }
+        return [c.r, c.g, c.b];
+      },
+      weights: () => [[B.head, 1]],
+    });
+    add(head, M.skin);
+    // the neck: from inside the collar up under the jaw and the back of the skull
+    const neck = loft({
+      path: [V(0, 1.39, -0.006), V(0, 1.56, -0.012)],
+      side: V(1, 0, 0),
+      front: V(0, 0, 1),
+      step: 0.008,
+      radial: 40,
+      n: 2.1,
+      section: (d, a) => {
+        const y = 1.39 + d;
+        const [rx, rz] = table([[1.39, 0.066, 0.062], [1.44, 0.058, 0.056], [1.5, 0.054, 0.056], [1.56, 0.058, 0.064]], y);
+        // the windpipe and the cords at the sides of the throat
+        const aa = Math.atan2(Math.sin(a), Math.cos(a));
+        const throat = 0.004 * g(aa, 0, 0.35) * g(y, 1.465, 0.025) + 0.003 * (g(aa, 0.7, 0.2) + g(aa, -0.7, 0.2)) * g(y, 1.45, 0.05);
+        return [rx, rz, 0, 0.004, throat];
+      },
+      color: () => [skin.r, skin.g, skin.b],
+      weights: (d, t, a, p) => {
+        const h = sstep(1.44, 1.53, p.y);
+        return [[B.chest, 1 - h], [B.head, h]];
+      },
+    });
+    add(neck, M.skin);
+    // ears: a curled rim round a hollow bowl, set just behind the jaw
+    for (const sd of [1, -1]) {
+      const ear = new THREE.SphereGeometry(1, 20, 14);
+      const ep = ear.attributes.position;
+      for (let i = 0; i < ep.count; i++) {
+        const x = ep.getX(i);
+        const y = ep.getY(i);
+        const z = ep.getZ(i);
+        // the outer face is cupped in the middle and rolled at the rim
+        const r = Math.hypot(y, z);
+        const cup = x > 0 ? 1 - 0.75 * Math.exp(-((r / 0.6) ** 2)) : 1;
+        ep.setXYZ(i, x * 0.0105 * cup, y * 0.03 * (y < 0 ? 0.92 : 1), z * 0.019);
+      }
+      ear.computeVertexNormals();
+      if (sd < 0) {
+        ear.scale(-1, 1, 1);
+        const idx = ear.index.array;
+        for (let k = 0; k < idx.length; k += 3) [idx[k + 1], idx[k + 2]] = [idx[k + 2], idx[k + 1]];
+        ear.computeVertexNormals();
+      }
+      ear.rotateX(-0.18);
+      ear.rotateY(sd * 0.28);
+      ear.translate(sd * 0.077, 0.125 - 0.012, -0.018);
+      const n = ear.attributes.position.count;
+      const ec = new Float32Array(n * 3);
+      const earC = skin.clone().lerp(coldC, 0.22);
+      for (let i = 0; i < n; i++) ec.set([earC.r, earC.g, earC.b], i * 3);
+      ear.setAttribute('color', new THREE.BufferAttribute(ec, 3));
+      const r = rigid(ear, B.head, restM);
+      add(r, M.skin);
+    }
+  }
+  // neck gaiter pulled up to the goggles, if worn
+  if (look.face === 'gaiter') {
     const g = loft({
       path: [V(0, 1.44, 0), V(0, 1.585, 0)],
       side: V(1, 0, 0),
@@ -1110,7 +1345,7 @@ export function createBody(J, look) {
       n: 2.2,
       section: (d, a) => {
         const y = 1.44 + d;
-        const [rx, rz, dz] = table([[1.44, 0.072, 0.074, 0], [1.5, 0.07, 0.078, 0.01], [1.55, 0.078, 0.096, 0.024], [1.585, 0.08, 0.1, 0.028]], y);
+        const [rx, rz, dz] = table([[1.44, 0.074, 0.076, 0], [1.5, 0.076, 0.084, 0.01], [1.55, 0.084, 0.1, 0.024], [1.585, 0.086, 0.104, 0.028]], y);
         return [rx, rz, 0, dz, 0.0025 * Math.sin(y * 120 + a * 2)];
       },
       weights: (d, t, a, p) => {
@@ -1128,12 +1363,13 @@ export function createBody(J, look) {
     // H0: goggle line above the neck joint. The kit sits low on the head so
     // the collar meets the gaiter just under the goggles.
     const H0 = 0.125;
-    const R = 0.138;
+    // sized to the head under it: a lid is about 2.5 cm of shell and liner
+    const R = 0.124;
     if (look.head === 'beanie') buildBeanie(H0);
     else if (look.head === 'skate') buildSkate(H0, R);
     else buildHelmet(H0, R);
-    goggles(H0, look.head === 'beanie' ? 0.128 : 0.142);
-    if (look.hood) hoodUp(H0, look.head === 'beanie' ? 0.15 : 0.165);
+    goggles(H0, look.head === 'beanie' ? 0.118 : 0.128, look.head === 'beanie' ? -0.014 : -0.034);
+    if (look.hood) hoodUp(H0, look.head === 'beanie' ? 0.14 : 0.15);
   }
 
   function buildHelmet(H0, R) {
@@ -1174,7 +1410,7 @@ export function createBody(J, look) {
     for (const s2 of [1, -1]) {
       const ear = new THREE.SphereGeometry(0.048, 16, 12);
       ear.scale(0.42, 1, 0.95);
-      ear.translate(s2 * 0.124, H0 - 0.035, -0.012);
+      ear.translate(s2 * R * 0.9, H0 - 0.035, -0.012);
       add(rigid(ear, B.head, restM), M.helmetTrim);
     }
   }
@@ -1206,7 +1442,9 @@ export function createBody(J, look) {
     for (const vx of [-0.05, -0.017, 0.017, 0.05]) {
       const v = new RoundedBoxGeometry(0.012, 0.006, 0.05, 2, 0.003);
       v.rotateX(-0.5);
-      v.translate(vx, H0 + 0.038 + R * 0.86, 0.05);
+      // sitting in the shell's surface, only proud of it by a couple of mm
+      const sy = Math.sqrt(Math.max(0, (R * 1.02) ** 2 - (vx / 0.95) ** 2 - (0.05 / 1.05) ** 2));
+      v.translate(vx, H0 + 0.038 + sy - 0.0015, 0.05);
       add(rigid(v, B.head, restM), M.helmetTrim);
     }
     // a small embossed side badge
@@ -1217,7 +1455,8 @@ export function createBody(J, look) {
 
   // a ribbed knit beanie with a folded cuff and a pom
   function buildBeanie(H0) {
-    const R = 0.124;
+    // snug over the skull: narrower side to side than front to back
+    const R = 0.116;
     const cap = new THREE.SphereGeometry(R, 72, 24, 0, Math.PI * 2, 0, Math.PI * 0.58);
     const cp = cap.attributes.position;
     for (let i = 0; i < cp.count; i++) {
@@ -1238,20 +1477,34 @@ export function createBody(J, look) {
       cp.setXYZ(i, x, y, z * 1.06);
     }
     cap.computeVertexNormals();
+    cap.scale(0.86, 1, 1);
     cap.translate(0, H0 + 0.035, -0.012);
     add(rigid(cap, B.head, restM), M.knit);
-    // folded cuff: a thicker ribbed band round the forehead and ears
-    const cuff = new THREE.CylinderGeometry(R * 1.05, R * 1.08, 0.062, 72, 3, true);
+    // folded cuff: a thick ribbed band round the forehead and ears, rounded
+    // over at the fold and tucked in underneath so no raw edge shows
+    const prof = [];
+    const hh = 0.029;
+    for (let i = 0; i <= 16; i++) {
+      const t = (i / 16) * Math.PI;
+      // a stadium section: flat face, round top and bottom
+      prof.push(new THREE.Vector2(R * 0.98 + 0.009 * Math.sin(t), -Math.cos(t) * hh));
+    }
+    const cuff = new THREE.LatheGeometry(prof, 144);
     const fp = cuff.attributes.position;
     for (let i = 0; i < fp.count; i++) {
       const x = fp.getX(i);
+      const y = fp.getY(i);
       const z = fp.getZ(i);
       const ang = Math.atan2(x, z);
-      const k = 1 + 0.028 * Math.cos(ang * 36);
-      fp.setXYZ(i, x * k, fp.getY(i), z * k * 1.07);
+      // ribs only on the outer face, smoothing out over the fold
+      const face = Math.max(0, 1 - Math.pow(Math.abs(y) / hh, 4));
+      const k = 1 + 0.012 * Math.cos(ang * 36) * face;
+      fp.setXYZ(i, x * k, y, z * k * 1.07);
     }
     cuff.computeVertexNormals();
-    cuff.translate(0, H0 + 0.06, -0.012);
+    cuff.scale(0.86, 1, 1);
+    // sits above the goggle frame, which is worn over the beanie
+    cuff.translate(0, H0 + 0.072, -0.012);
     add(rigid(cuff, B.head, restM), M.knit);
     // pom: a fluffy ball, rough at the surface
     const pom = new THREE.IcosahedronGeometry(0.042, 3);
@@ -1285,25 +1538,26 @@ export function createBody(J, look) {
     add(rigid(g, B.head, restM), M.jacket);
   }
 
-  function goggles(H0, rad) {
+  // zo: how far the goggles sit forward of the head's centre
+  function goggles(H0, rad, zo) {
     const k = rad / 0.142;
     // goggles: a deep frame with a foam edge, a toric mirrored lens, outriggers
-    const frame = new THREE.CylinderGeometry(0.143, 0.137, 0.084, 48, 2, true, -1.32, 2.64);
+    const frame = new THREE.CylinderGeometry(0.143, 0.137, 0.072, 48, 2, true, -1.32, 2.64);
     frame.scale(k, 1, 1.12 * k);
-    frame.translate(0, H0, 0.006);
+    frame.translate(0, H0, zo);
     add(rigid(frame, B.head, restM), M.frame);
-    const lens = new THREE.SphereGeometry(0.15, 48, 12, Math.PI * 0.5 - 1.2, 2.4, Math.PI * 0.5 - 0.29, 0.58);
+    const lens = new THREE.SphereGeometry(0.15, 48, 12, Math.PI * 0.5 - 1.2, 2.4, Math.PI * 0.5 - 0.245, 0.49);
     lens.scale(k, 1, 1.1 * k);
-    lens.translate(0, H0, 0.006);
+    lens.translate(0, H0, zo);
     add(rigid(lens, B.head, restM), M.lens);
     for (const s2 of [1, -1]) {
       const out = new RoundedBoxGeometry(0.014, 0.05, 0.03, 2, 0.006);
-      out.translate(s2 * 0.142 * k, H0, -0.01);
+      out.translate(s2 * 0.142 * k, H0, zo - 0.011);
       add(rigid(out, B.head, restM), M.frame);
     }
     const strap = new THREE.CylinderGeometry(0.142, 0.142, 0.044, 48, 1, true, 1.32, Math.PI * 2 - 2.64);
     strap.scale(0.97 * k, 1, 1.13 * k);
-    strap.translate(0, H0 + 0.002, -0.008);
+    strap.translate(0, H0 + 0.002, zo + 0.008);
     add(rigid(strap, B.head, restM), M.strap);
   }
 

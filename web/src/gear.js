@@ -77,7 +77,7 @@ export const JACKET_STYLES = [
   ['shell', 'Shell'],
   ['anorak', 'Anorak'],
   ['puffer', 'Puffer'],
-  ['hoodie', 'Hoodie'],
+  ['hoodie', 'Sweatshirt'],
 ];
 export const PANTS_FITS = [
   ['regular', 'Regular'],
@@ -94,13 +94,27 @@ export const HANDS = [
   ['mitts', 'Leather mitts'],
   ['gloves', 'Gloves'],
 ];
+export const FACES = [
+  ['open', 'Open'],
+  ['gaiter', 'Neck gaiter'],
+];
+export const SKINS = [
+  { name: 'Porcelain', hex: 0xf0d2bf },
+  { name: 'Fair', hex: 0xe6bc9f },
+  { name: 'Light', hex: 0xd5a386 },
+  { name: 'Medium', hex: 0xb97a55 },
+  { name: 'Tan', hex: 0x9a6342 },
+  { name: 'Brown', hex: 0x70472f },
+  { name: 'Deep', hex: 0x4b2f22 },
+];
 export const GRAPHICS = [
   ['ink', 'Ink'],
   ['stripe', 'Stripe'],
 ];
 
-// the default kit: a navy hoodie over black balloon pants, a matte black
-// skate lid with chrome goggles, leather work mitts and ink-drawn skis
+// the default kit: a navy hooded sweatshirt over black balloon pants, a
+// matte black skate lid with chrome goggles, leather work mitts and ink-drawn
+// skis, face open to the cold
 export const DEFAULT_LOOK = {
   jacketStyle: 'hoodie',
   jacket: 0x1e2330,
@@ -116,6 +130,8 @@ export const DEFAULT_LOOK = {
   pack: false,
   gearColor: 0x1b2438,
   art: 'ink',
+  skin: 0xd5a386,
+  face: 'open',
 };
 
 const OLD = { hands: 'gloves', art: 'stripe' };

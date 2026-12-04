@@ -5,7 +5,7 @@
 // in the accent colour and dark glass panels that sit over the 3D scene.
 
 import { COURSES, Course, RATINGS } from './course.js';
-import { grabName, GRAB_NAMES, PALETTE, LENSES, JACKET_STYLES, PANTS_FITS, HEADWEAR, HANDS, GRAPHICS, PRESETS, normalizeLook } from './gear.js';
+import { grabName, GRAB_NAMES, PALETTE, LENSES, JACKET_STYLES, PANTS_FITS, HEADWEAR, HANDS, GRAPHICS, PRESETS, SKINS, FACES, normalizeLook } from './gear.js';
 import { SKIES, WEATHER } from './env.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -732,7 +732,7 @@ export class UI {
       } else if (tab === 'presets') {
         presets();
       } else if (tab === 'jacket') {
-        seg('Cut', L, 'jacketStyle', JACKET_STYLES, 'Shell, anorak, puffer or hoodie');
+        seg('Cut', L, 'jacketStyle', JACKET_STYLES, 'Shell, anorak, puffer or sweatshirt');
         colours('Main colour', 'jacket');
         colours('Trim colour', 'jacket2');
         seg('Hood', L, 'hood', [[false, 'Down'], [true, 'Up']]);
@@ -743,6 +743,8 @@ export class UI {
         seg('Headwear', L, 'head', HEADWEAR, '', () => build(1));
         colours(L().head === 'beanie' ? 'Beanie colour' : 'Helmet colour', 'headColor');
         colours('Goggle lens', 'lens', LENSES);
+        colours('Skin tone', 'skin', SKINS);
+        seg('Face', L, 'face', FACES, 'Open to the cold, or a gaiter pulled up to the goggles');
       } else if (tab === 'extras') {
         seg('Hands', L, 'hands', HANDS);
         colours(L().hands === 'mitts' ? 'Mitt leather' : 'Gloves', 'gloves');
@@ -782,6 +784,8 @@ export class UI {
         gloves: col(),
         pack: Math.random() < 0.3,
         gearColor: col(),
+        skin: s.look ? s.look.skin : SKINS[2].hex,
+        face: Math.random() < 0.25 ? 'gaiter' : 'open',
       };
       this.audio.tick();
       changed('look');

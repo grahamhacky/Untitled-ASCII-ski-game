@@ -107,9 +107,15 @@ the wipeout and the speedometer follows the sliding body.
   are crisp with a slight bevel, and the physics height field uses the same
   square profile. Backcountry pillows and cliffs stay natural and rounded.
 - **Rider.** A skinned figure with 13 bones driven by the IK skeleton, built
-  from whatever you pick in the Locker. The default kit is a navy oversized
-  hoodie (ribbed hem, kangaroo pocket, drawcord hood and an embroidered flame
-  tag), black balloon pants that gather into ribbed ankle cuffs with piping, a
+  from whatever you pick in the Locker. Under the goggles is a sculpted human
+  head: a real face with nose, nostrils, lips, chin, cheekbones and brow, a
+  neck with a throat and cupped ears, and skin with subsurface sheen, fine
+  pores and a cold flush on the nose and cheeks, in seven skin tones. The
+  helmet, beanie and goggles are sized to that head. The default kit is a
+  navy sweatshirt: a relaxed hip-length hoodie in brushed fleece with a
+  ribbed waistband, slim sleeves ending in ribbed cuffs, a low crew neck with
+  the hood lying on the back, a kangaroo pocket, drawcords and an embroidered
+  flame tag; black balloon pants that gather into ribbed ankle cuffs with piping, a
   matte skate lid, chrome-mirror goggles, yellow leather work mitts with knit
   cuffs and cream skis drawn with navy ink line art. Other cuts: a shell, a
   pullover anorak (half zip, kangaroo pocket) or a quilted puffer; pants in
@@ -140,8 +146,9 @@ Melon, Method, Stalefish, Crail and more). Ski poles can be turned off.
 
 Press E on the course select (Y on a controller) to open the Locker: gear,
 stance and poles; seven preset looks (Ink, the default, plus Ember, Glacier,
-Woods, Mono, Grape Soda and Hi-Vis); jacket cut (shell, anorak, puffer or
-hoodie), main and trim colours and hood; pants fit (regular, baggy, super
+Woods, Mono, Grape Soda and Hi-Vis); skin tone, and an open face or a neck
+gaiter pulled up to the goggles; jacket cut (shell, anorak, puffer or
+sweatshirt), main and trim colours and hood; pants fit (regular, baggy, super
 baggy or balloon) and colour; skate lid, helmet or beanie, colour and goggle
 lens (chrome included); leather mitts or gloves and their colour; backpack;
 and the ski or board graphic (ink line art or stripe) and its colour. The
