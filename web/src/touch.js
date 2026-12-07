@@ -26,6 +26,55 @@ const ICON = {
   top: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
+// Safari (iPhone and iPad) ignores user-scalable=no and zooms the page on a
+// double tap or a pinch, which leaves a game stuck half off the screen. This
+// stops both, and if the page is ever zoomed anyway it snaps back to 1:1.
+function lockZoom(controls) {
+  const noDefault = { passive: false };
+  // the play area and the on-screen controls never pan, zoom or scroll the page
+  // (pointer events still fire, so the stick and buttons keep working)
+  const stop = (e) => e.cancelable && e.preventDefault();
+  controls.addEventListener('touchstart', stop, noDefault);
+  controls.addEventListener('touchmove', stop, noDefault);
+  const view = document.getElementById('view');
+  if (view) {
+    view.addEventListener('touchstart', stop, noDefault);
+    view.addEventListener('touchmove', stop, noDefault);
+  }
+  // pinches anywhere
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, stop, noDefault);
+  document.addEventListener('touchmove', (e) => e.touches.length > 1 && stop(e), noDefault);
+  // double taps anywhere else (menus): swallow the second tap's zoom, but
+  // still press whatever button it landed on
+  let last = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = e.timeStamp;
+      if (now - last < 320 && e.touches.length === 0 && e.cancelable) {
+        e.preventDefault();
+        const hit = e.target instanceof Element ? e.target.closest('button, [role="button"], a, label, input') : null;
+        if (hit && !controls.contains(hit)) hit.click();
+      }
+      last = now;
+    },
+    noDefault
+  );
+  // already zoomed (from before this loaded, or by the browser's own UI):
+  // rewriting the viewport tag makes Safari reset the scale
+  const meta = document.querySelector('meta[name="viewport"]');
+  const reset = () => {
+    const vv = window.visualViewport;
+    if (!meta || !vv || vv.scale <= 1.01) return;
+    const c = meta.getAttribute('content');
+    meta.setAttribute('content', c.replace(/,?\s*maximum-scale=[^,]*/, '') + ', maximum-scale=1.0001');
+    requestAnimationFrame(() => meta.setAttribute('content', c));
+  };
+  window.visualViewport?.addEventListener('resize', reset);
+  addEventListener('orientationchange', () => setTimeout(reset, 300));
+  reset();
+}
+
 export class TouchControls {
   constructor(input) {
     this.input = input;
@@ -62,6 +111,7 @@ export class TouchControls {
     el.querySelectorAll('button[data-k]').forEach((b) => this.bindButton(b));
     // no long-press menus, text selection or callouts on the controls
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+    lockZoom(el);
     this.setGear('ski');
   }
 
